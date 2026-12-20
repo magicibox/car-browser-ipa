@@ -133,11 +133,13 @@ final class BrowserViewController: UIViewController {
 
     func reloadPage() {
         stopStream()
-        webView.reload()
+        webView.isHidden = false
+        loadPage()
     }
 
     func openSite(_ site: FavoriteSite) {
         stopStream()
+        webView.isHidden = false
         PageStore.urlString = site.urlString
         loadPage()
     }
@@ -151,6 +153,14 @@ final class BrowserViewController: UIViewController {
     func playStream(_ channel: IPTVChannel) {
         guard let url = URL(string: channel.urlString) else { return }
         stopStream()
+        // Silence the website completely so its audio does not continue
+        // under the IPTV channel.
+        webView.evaluateJavaScript(
+            "document.querySelectorAll('video,audio').forEach(function(m){m.pause();m.muted=true;m.removeAttribute('src');m.load();});",
+            completionHandler: nil)
+        webView.stopLoading()
+        webView.loadHTMLString("", baseURL: nil)
+        webView.isHidden = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         let player = AVPlayer(url: url)
@@ -304,29 +314,38 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func showChannels() {
         Task { @MainActor in
             let channels = await IPTVLoader.loadChannels()
-            let items: [CPListItem]
+            let sections: [CPListSection]
             if channels.isEmpty {
-                items = [CPListItem(
+                sections = [CPListSection(items: [CPListItem(
                     text: "No channels yet",
                     detailText: IPTVLoader.lastError.isEmpty
                         ? "Add m3u8, M3U, or Xtream in the iPhone app"
-                        : IPTVLoader.lastError)]
+                        : IPTVLoader.lastError)])]
             } else {
-                items = channels.prefix(200).map { channel in
-                    let item = CPListItem(
-                        text: channel.name,
-                        detailText: channel.group.isEmpty ? nil : channel.group)
-                    item.handler = { [weak self] _, completion in
-                        self?.browserViewController?.playStream(channel)
-                        self?.interfaceController?.popTemplate(animated: true) { _, _ in }
-                        completion()
-                    }
-                    return item
+                // All channels, grouped by category into sections.
+                var order: [String] = []
+                var grouped: [String: [IPTVChannel]] = [:]
+                for channel in channels {
+                    let key = channel.group.isEmpty ? "Channels" : channel.group
+                    if grouped[key] == nil { order.append(key) }
+                    grouped[key, default: []].append(channel)
+                }
+                sections = order.map { key in
+                    CPListSection(
+                        items: (grouped[key] ?? []).map { channel in
+                            let item = CPListItem(text: channel.name, detailText: nil)
+                            item.handler = { [weak self] _, completion in
+                                self?.browserViewController?.playStream(channel)
+                                self?.interfaceController?.popTemplate(animated: true) { _, _ in }
+                                completion()
+                            }
+                            return item
+                        },
+                        header: key,
+                        sectionIndexTitle: nil)
                 }
             }
-            let list = CPListTemplate(
-                title: "Channels",
-                sections: [CPListSection(items: items)])
+            let list = CPListTemplate(title: "Channels", sections: sections)
             interfaceController?.pushTemplate(list, animated: true) { _, _ in }
         }
     }
