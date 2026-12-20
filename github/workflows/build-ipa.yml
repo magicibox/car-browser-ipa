@@ -1,0 +1,72 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          brew install ldid-procursus || brew install ldid
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project CarBrowser.xcodeproj \
+            -scheme CarBrowser \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build 2>&1 | tee build.log
+
+      - name: Inject CarPlay entitlements and package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/Build/Products/Release-iphoneos/CarBrowser.app"
+          test -d "$APP_PATH"
+          ldid -SCarBrowser/CarPlay.entitlements "$APP_PATH/CarBrowser"
+          rm -rf Payload CarBrowser.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r CarBrowser.ipa Payload
+          test -s CarBrowser.ipa
+
+      - name: Publish IPA to GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 CarBrowser.ipa --clobber
+          else
+            gh release create v1.0.0 CarBrowser.ipa --title "CarBrowser v1.0.0"
+          fi
+
+      - name: Report failure as an issue with log tail
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -n 300 build.log > build-tail.txt 2>/dev/null || echo "No build.log" > build-tail.txt
+          gh issue create --title "Build failed run ${{ github.run_id }}" --body-file build-tail.txt || true
