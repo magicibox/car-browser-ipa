@@ -180,6 +180,11 @@ final class BrowserViewController: UIViewController {
         player.play()
     }
 
+    func togglePlayPause() {
+        guard let player else { return }
+        if player.rate > 0 { player.pause() } else { player.play() }
+    }
+
     private func stopStream() {
         player?.pause()
         player = nil
