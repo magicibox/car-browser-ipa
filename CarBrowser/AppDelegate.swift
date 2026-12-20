@@ -320,8 +320,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // Websites / fullscreen / refresh live in the navigation bar.
         func barButton(_ systemName: String,
                        action: @escaping () -> Void) -> CPBarButton {
-            let button = CPBarButton(image: UIImage(systemName: systemName) ?? UIImage())
-            button.handler = { _ in Task { @MainActor in action() } }
+            let button = CPBarButton(type: .image) { _ in
+                Task { @MainActor in action() }
+            }
+            button.image = UIImage(systemName: systemName)
             return button
         }
         mapTemplate.leadingNavigationBarButtons = [
