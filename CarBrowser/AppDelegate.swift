@@ -304,23 +304,35 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // Native CarPlay buttons (UIKit buttons in the window do not
         // receive car-screen touches reliably).
         let mapTemplate = CPMapTemplate()
+        // CPMapTemplate shows at most 4 map buttons: channels + playback.
         mapTemplate.mapButtons = [
             makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
-            makeMapButton(systemName: "globe") { [weak self] in self?.showWebsites() },
-            makeMapButton(systemName: "arrow.up.left.and.arrow.down.right") {
-                [weak self] in self?.browserViewController?.toggleFill()
-            },
-            makeMapButton(systemName: "arrow.clockwise") {
-                [weak self] in self?.browserViewController?.reloadPage()
-            },
             makeMapButton(systemName: "backward.fill") {
                 [weak self] in self?.playAdjacent(-1)
             },
-            makeMapButton(systemName: "forward.fill") {
-                [weak self] in self?.playAdjacent(1)
-            },
             makeMapButton(systemName: "pause.fill") {
                 [weak self] in self?.browserViewController?.togglePlayPause()
+            },
+            makeMapButton(systemName: "forward.fill") {
+                [weak self] in self?.playAdjacent(1)
+            }
+        ]
+        // Websites / fullscreen / refresh live in the navigation bar.
+        func barButton(_ systemName: String,
+                       action: @escaping () -> Void) -> CPBarButton {
+            let button = CPBarButton(image: UIImage(systemName: systemName) ?? UIImage())
+            button.handler = { _ in Task { @MainActor in action() } }
+            return button
+        }
+        mapTemplate.leadingNavigationBarButtons = [
+            barButton("globe") { [weak self] in self?.showWebsites() }
+        ]
+        mapTemplate.trailingNavigationBarButtons = [
+            barButton("arrow.up.left.and.arrow.down.right") {
+                [weak self] in self?.browserViewController?.toggleFill()
+            },
+            barButton("arrow.clockwise") {
+                [weak self] in self?.browserViewController?.reloadPage()
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
