@@ -95,12 +95,8 @@ func makeAutoplayWebView() -> WKWebView {
     return webView
 }
 
-final class BrowserViewController: UIViewController,
-    UITableViewDataSource, UITableViewDelegate {
+final class BrowserViewController: UIViewController {
     private let webView = makeAutoplayWebView()
-    private let barStack = UIStackView()
-    private var channels: [IPTVChannel] = []
-    private var channelTable: UITableView?
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
 
@@ -115,123 +111,53 @@ final class BrowserViewController: UIViewController,
             webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
-        setupBar()
+        webView.transform = CGAffineTransform(translationX: 0, y: 26)
         loadPage()
     }
 
-    /// Compact top bar on the car screen: one button per favorite site
-    /// plus reload. Taps on the car display reach these directly.
-    private func setupBar() {
-        barStack.axis = .horizontal
-        barStack.spacing = 8
-        barStack.translatesAutoresizingMaskIntoConstraints = false
-        let barBackground = UIView()
-        barBackground.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-        barBackground.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(barBackground)
-        barBackground.addSubview(barStack)
-        NSLayoutConstraint.activate([
-            barBackground.topAnchor.constraint(equalTo: view.topAnchor),
-            barBackground.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            barBackground.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            barStack.topAnchor.constraint(equalTo: barBackground.topAnchor, constant: 6),
-            barStack.bottomAnchor.constraint(equalTo: barBackground.bottomAnchor, constant: -6),
-            barStack.leadingAnchor.constraint(equalTo: barBackground.leadingAnchor, constant: 10),
-            barStack.trailingAnchor.constraint(lessThanOrEqualTo: barBackground.trailingAnchor, constant: -10)
-        ])
-        for site in FavoritesStore.sites {
-            barStack.addArrangedSubview(makeBarButton(title: site.name) { [weak self] in
-                PageStore.urlString = site.urlString
-                self?.loadPage()
-            })
+    private var fillMode = false
+
+    /// Toggles between centered video and fill-screen (scaled up).
+    func toggleFill() {
+        fillMode.toggle()
+        UIView.animate(withDuration: 0.3) {
+            self.webView.transform = self.fillMode
+                ? CGAffineTransform(scaleX: 1.18, y: 1.18)
+                    .translatedBy(x: 0, y: 18)
+                : CGAffineTransform(translationX: 0, y: 26)
         }
-        barStack.addArrangedSubview(makeBarButton(title: "القنوات") { [weak self] in
-            self?.toggleChannelList()
-        })
-        barStack.addArrangedSubview(makeBarButton(title: "⟳") { [weak self] in
-            self?.stopStream()
-            self?.webView.reload()
-        })
-    }
-
-    private func makeBarButton(title: String, action: @escaping () -> Void) -> UIButton {
-        var config = UIButton.Configuration.filled()
-        config.title = title
-        config.baseBackgroundColor = UIColor.white.withAlphaComponent(0.18)
-        config.baseForegroundColor = .white
-        config.cornerStyle = .capsule
-        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14)
-        let button = UIButton(configuration: config)
-        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
-        return button
-    }
-
-    // MARK: IPTV on car screen
-
-    private func toggleChannelList() {
-        if let table = channelTable {
-            table.removeFromSuperview()
-            channelTable = nil
-            return
-        }
-        let table = UITableView(frame: .zero, style: .plain)
-        table.backgroundColor = UIColor.black.withAlphaComponent(0.92)
-        table.dataSource = self
-        table.delegate = self
-        table.register(UITableViewCell.self, forCellReuseIdentifier: "channel")
-        table.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(table)
-        NSLayoutConstraint.activate([
-            table.topAnchor.constraint(equalTo: view.topAnchor, constant: 52),
-            table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            table.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.45)
-        ])
-        channelTable = table
-        Task { @MainActor in
-            channels = await IPTVLoader.loadChannels()
-            table.reloadData()
+        if let layer = playerLayer {
+            layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
         }
     }
 
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        max(channels.count, 1)
+    func reloadPage() {
+        stopStream()
+        webView.reload()
     }
 
-    func tableView(_ tableView: UITableView,
-                   cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "channel", for: indexPath)
-        var content = cell.defaultContentConfiguration()
-        if channels.isEmpty {
-            content.text = "لا قنوات بعد — أضفها من تطبيق الآيفون (IPTV)"
-        } else {
-            let channel = channels[indexPath.row]
-            content.text = channel.name
-            content.secondaryText = channel.group.isEmpty ? nil : channel.group
+    func openSite(_ site: FavoriteSite) {
+        stopStream()
+        PageStore.urlString = site.urlString
+        loadPage()
+    }
+
+    func loadPage() {
+        if let url = URL(string: PageStore.urlString) {
+            webView.load(URLRequest(url: url))
         }
-        content.textProperties.color = .white
-        content.secondaryTextProperties.color = .lightGray
-        cell.contentConfiguration = content
-        cell.backgroundColor = .clear
-        return cell
     }
 
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        guard indexPath.row < channels.count else { return }
-        playStream(channels[indexPath.row])
-        toggleChannelList()
-    }
-
-    private func playStream(_ channel: IPTVChannel) {
+    func playStream(_ channel: IPTVChannel) {
         guard let url = URL(string: channel.urlString) else { return }
         stopStream()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         let player = AVPlayer(url: url)
         let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspect
+        layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
         layer.frame = view.bounds
-        view.layer.insertSublayer(layer, at: 1)
+        view.layer.addSublayer(layer)
         self.player = player
         self.playerLayer = layer
         player.play()
@@ -248,12 +174,6 @@ final class BrowserViewController: UIViewController,
         super.viewDidLayoutSubviews()
         playerLayer?.frame = view.bounds
     }
-
-    func loadPage() {
-        if let url = URL(string: PageStore.urlString) {
-            webView.load(URLRequest(url: url))
-        }
-    }
 }
 
 @objc(PhoneSceneDelegate)
@@ -269,7 +189,7 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UIHostingController(rootView: TabView {
             SettingsView()
-                .tabItem { Label("المواقع", systemImage: "globe") }
+                .tabItem { Label("Websites", systemImage: "globe") }
             NavigationView { IPTVSettingsView() }
                 .tabItem { Label("IPTV", systemImage: "tv") }
         })
@@ -286,7 +206,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             Form {
-                Section("المواقع") {
+                Section("Websites") {
                     ForEach(sites) { site in
                         HStack {
                             VStack(alignment: .leading) {
@@ -309,13 +229,13 @@ struct SettingsView: View {
                         FavoritesStore.sites = sites
                     }
                 }
-                Section("إضافة موقع") {
-                    TextField("الاسم", text: $newName)
+                Section("Add Website") {
+                    TextField("Name", text: $newName)
                     TextField("https://…", text: $newURL)
                         .keyboardType(.URL)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
-                    Button("إضافة") {
+                    Button("Add") {
                         let url = newURL.trimmingCharacters(in: .whitespaces)
                         guard !url.isEmpty else { return }
                         sites.append(FavoriteSite(
@@ -328,7 +248,7 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    Text("المواقع تظهر كأزرار أعلى شاشة السيارة للتبديل بينها بلمسة واحدة، مع تشغيل الفيديو تلقائيًا. اسحب موقعًا لليسار لحذفه.")
+                    Text("Websites appear as buttons on the car screen. Swipe a website left to delete it.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
@@ -355,6 +275,76 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         browserViewController = browser
         window.rootViewController = browser
         window.isHidden = false
+
+        // Native CarPlay buttons (UIKit buttons in the window do not
+        // receive car-screen touches reliably).
+        let mapTemplate = CPMapTemplate()
+        mapTemplate.mapButtons = [
+            makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
+            makeMapButton(systemName: "globe") { [weak self] in self?.showWebsites() },
+            makeMapButton(systemName: "arrow.up.left.and.arrow.down.right") {
+                [weak self] in self?.browserViewController?.toggleFill()
+            },
+            makeMapButton(systemName: "arrow.clockwise") {
+                [weak self] in self?.browserViewController?.reloadPage()
+            }
+        ]
+        interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
+    }
+
+    private func makeMapButton(systemName: String,
+                               action: @escaping () -> Void) -> CPMapButton {
+        let button = CPMapButton { _ in
+            Task { @MainActor in action() }
+        }
+        button.image = UIImage(systemName: systemName)
+        return button
+    }
+
+    private func showChannels() {
+        Task { @MainActor in
+            let channels = await IPTVLoader.loadChannels()
+            let items: [CPListItem]
+            if channels.isEmpty {
+                items = [CPListItem(
+                    text: "No channels yet",
+                    detailText: IPTVLoader.lastError.isEmpty
+                        ? "Add m3u8, M3U, or Xtream in the iPhone app"
+                        : IPTVLoader.lastError)]
+            } else {
+                items = channels.prefix(200).map { channel in
+                    let item = CPListItem(
+                        text: channel.name,
+                        detailText: channel.group.isEmpty ? nil : channel.group)
+                    item.handler = { [weak self] _, completion in
+                        self?.browserViewController?.playStream(channel)
+                        self?.interfaceController?.popTemplate(animated: true) { _, _ in }
+                        completion()
+                    }
+                    return item
+                }
+            }
+            let list = CPListTemplate(
+                title: "Channels",
+                sections: [CPListSection(items: items)])
+            interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+        }
+    }
+
+    private func showWebsites() {
+        let items = FavoritesStore.sites.map { site in
+            let item = CPListItem(text: site.name, detailText: site.urlString)
+            item.handler = { [weak self] _, completion in
+                self?.browserViewController?.openSite(site)
+                self?.interfaceController?.popTemplate(animated: true) { _, _ in }
+                completion()
+            }
+            return item
+        }
+        let list = CPListTemplate(
+            title: "Websites",
+            sections: [CPListSection(items: items)])
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
     }
 
     func templateApplicationScene(
@@ -419,6 +409,7 @@ enum IPTVStore {
 }
 
 enum IPTVLoader {
+    static var lastError = ""
     /// Loads channels from manual entries, an m3u playlist URL, and
     /// Xtream Codes live streams (whichever are configured).
     static func loadChannels() async -> [IPTVChannel] {
@@ -470,23 +461,42 @@ enum IPTVLoader {
         var server = account.server.trimmingCharacters(in: .whitespaces)
         if server.hasSuffix("/") { server.removeLast() }
         if !server.hasPrefix("http") { server = "http://" + server }
-        let api = "\(server)/player_api.php?username=\(account.username)"
-            + "&password=\(account.password)&action=get_live_streams"
-        guard let url = URL(string: api),
-              let (data, _) = try? await URLSession.shared.data(from: url),
-              let streams = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
-        else { return [] }
-        return streams.compactMap { stream in
-            guard let name = stream["name"] as? String else { return nil }
-            let streamID: String
-            if let id = stream["stream_id"] as? Int { streamID = String(id) }
-            else if let id = stream["stream_id"] as? String { streamID = id }
-            else { return nil }
-            return IPTVChannel(
-                name: name,
-                urlString: "\(server)/live/\(account.username)/\(account.password)/\(streamID).m3u8",
-                group: "Xtream"
-            )
+        let user = account.username.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed) ?? account.username
+        let pass = account.password.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed) ?? account.password
+        let api = "\(server)/player_api.php?username=\(user)"
+            + "&password=\(pass)&action=get_live_streams"
+        guard let url = URL(string: api) else {
+            lastError = "Invalid Xtream server URL"
+            return []
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                lastError = "Xtream server replied HTTP \(http.statusCode)"
+                return []
+            }
+            guard let streams = try JSONSerialization.jsonObject(with: data)
+                    as? [[String: Any]] else {
+                lastError = "Xtream login failed or unexpected reply — check server, username, password"
+                return []
+            }
+            return streams.compactMap { stream in
+                guard let name = stream["name"] as? String else { return nil }
+                let streamID: String
+                if let id = stream["stream_id"] as? Int { streamID = String(id) }
+                else if let id = stream["stream_id"] as? String { streamID = id }
+                else { return nil }
+                return IPTVChannel(
+                    name: name,
+                    urlString: "\(server)/live/\(user)/\(pass)/\(streamID).m3u8",
+                    group: "Xtream"
+                )
+            }
+        } catch {
+            lastError = "Xtream connection failed: \(error.localizedDescription)"
+            return []
         }
     }
 }
@@ -501,13 +511,13 @@ struct IPTVSettingsView: View {
 
     var body: some View {
         Form {
-            Section("قناة m3u8 مباشرة") {
-                TextField("اسم القناة", text: $newName)
+            Section("Direct m3u8 Channel") {
+                TextField("Channel name", text: $newName)
                 TextField("https://…/stream.m3u8", text: $newURL)
                     .keyboardType(.URL)
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
-                Button("إضافة قناة") {
+                Button("Add Channel") {
                     let url = newURL.trimmingCharacters(in: .whitespaces)
                     guard !url.isEmpty else { return }
                     channels.append(IPTVChannel(
@@ -528,36 +538,36 @@ struct IPTVSettingsView: View {
                     IPTVStore.manualChannels = channels
                 }
             }
-            Section("ملف/رابط M3U") {
+            Section("M3U Playlist URL") {
                 TextField("https://…/playlist.m3u", text: $playlistURL)
                     .keyboardType(.URL)
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
-                Button("حفظ رابط القائمة") { IPTVStore.playlistURL = playlistURL }
+                Button("Save Playlist URL") { IPTVStore.playlistURL = playlistURL }
             }
             Section("Xtream Codes") {
-                TextField("الخادم (http://host:port)", text: $xtream.server)
+                TextField("Server (http://host:port)", text: $xtream.server)
                     .keyboardType(.URL)
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
-                TextField("اسم المستخدم", text: $xtream.username)
+                TextField("Username", text: $xtream.username)
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
-                SecureField("كلمة المرور", text: $xtream.password)
-                Button("حفظ حساب Xtream") { IPTVStore.xtream = xtream }
+                SecureField("Password", text: $xtream.password)
+                Button("Save Xtream Account") { IPTVStore.xtream = xtream }
             }
             Section {
-                Button("اختبار تحميل القنوات") {
-                    status = "جارٍ التحميل…"
+                Button("Test Loading Channels") {
+                    status = "Loading…"
                     Task {
                         let loaded = await IPTVLoader.loadChannels()
-                        status = "تم العثور على \(loaded.count) قناة"
+                        status = loaded.isEmpty && !IPTVLoader.lastError.isEmpty ? IPTVLoader.lastError : "Found \(loaded.count) channels"
                     }
                 }
                 if !status.isEmpty {
                     Text(status).font(.footnote).foregroundColor(.secondary)
                 }
-                Text("القنوات تظهر في واجهة «القنوات» على شاشة السيارة، والضغط على قناة يشغّلها مباشرة هناك.")
+                Text("Channels appear in the Channels list on the car screen; tapping one plays it there.")
                     .font(.footnote).foregroundColor(.secondary)
             }
         }
