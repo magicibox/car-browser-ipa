@@ -280,6 +280,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var interfaceController: CPInterfaceController?
     private var carWindow: CPWindow?
     private var browserViewController: BrowserViewController?
+    private var cachedLibrary: IPTVLibrary?
+    private var currentItems: [IPTVChannel] = []
+    private var currentIndex = 0
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -304,6 +307,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             },
             makeMapButton(systemName: "arrow.clockwise") {
                 [weak self] in self?.browserViewController?.reloadPage()
+            },
+            makeMapButton(systemName: "backward.fill") {
+                [weak self] in self?.playAdjacent(-1)
+            },
+            makeMapButton(systemName: "forward.fill") {
+                [weak self] in self?.playAdjacent(1)
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
@@ -318,9 +327,21 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return button
     }
 
+    private func playAdjacent(_ offset: Int) {
+        guard !currentItems.isEmpty else { return }
+        currentIndex = (currentIndex + offset + currentItems.count) % currentItems.count
+        browserViewController?.playStream(currentItems[currentIndex])
+    }
+
     private func showChannels() {
         Task { @MainActor in
-            let library = await IPTVLoader.loadLibrary()
+            let library: IPTVLibrary
+            if let cachedLibrary {
+                library = cachedLibrary
+            } else {
+                library = await IPTVLoader.loadLibrary()
+                cachedLibrary = library
+            }
             func libraryItem(_ title: String, _ detail: String,
                              _ items: [IPTVChannel]) -> CPListItem {
                 let item = CPListItem(text: title, detailText: detail)
@@ -349,6 +370,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// Category groups inside Live TV / Movies / Series.
     private func showGroups(title: String, items: [IPTVChannel], page: Int = 0) {
+        let list = CPListTemplate(
+            title: title,
+            sections: groupSections(title: title, items: items, page: page))
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+    }
+
+    private func groupSections(title: String, items: [IPTVChannel],
+                               page: Int) -> [CPListSection] {
         var order: [String] = []
         var grouped: [String: [IPTVChannel]] = [:]
         for item in items {
@@ -360,8 +389,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let pageKeys = Array(order.dropFirst(page * pageSize).prefix(pageSize))
         var listItems = pageKeys.map { key -> CPListItem in
             let groupItems = grouped[key] ?? []
-            let item = CPListItem(
-                text: key, detailText: "\(groupItems.count) items")
+            let item = CPListItem(text: key, detailText: "\(groupItems.count) items")
             item.handler = { [weak self] _, completion in
                 self?.showItems(title: key, items: groupItems)
                 completion()
@@ -373,18 +401,31 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 text: "Next page",
                 detailText: "\(page * pageSize + 1)–\(min((page + 1) * pageSize, order.count)) / \(order.count)")
             next.handler = { [weak self] _, completion in
-                self?.showGroups(title: title, items: items, page: page + 1)
+                self?.pageGroupsInPlace(title: title, items: items, page: page + 1)
                 completion()
             }
             listItems.append(next)
         }
-        let list = CPListTemplate(
-            title: title,
-            sections: [CPListSection(items: listItems)])
-        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+        if page > 0 {
+            let previous = CPListItem(text: "Previous page", detailText: nil)
+            previous.handler = { [weak self] _, completion in
+                self?.pageGroupsInPlace(title: title, items: items, page: page - 1)
+                completion()
+            }
+            listItems.insert(previous, at: 0)
+        }
+        return [CPListSection(items: listItems)]
     }
 
     private func showItems(title: String, items: [IPTVChannel], page: Int = 0) {
+        let list = CPListTemplate(
+            title: title,
+            sections: itemSections(title: title, items: items, page: page))
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+    }
+
+    private func itemSections(title: String, items: [IPTVChannel],
+                              page: Int) -> [CPListSection] {
         let pageSize = 20
         var listItems = items.dropFirst(page * pageSize).prefix(pageSize).map { channel -> CPListItem in
             let item = CPListItem(text: channel.name, detailText: nil)
@@ -396,9 +437,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                         self?.showGroups(title: channel.name, items: episodes)
                     }
                 } else {
+                    self?.currentItems = items.filter { $0.kind != "series" }
+                    self?.currentIndex = self?.currentItems.firstIndex(of: channel) ?? 0
                     self?.browserViewController?.playStream(channel)
-                    // Pop only the channel list, back to its group list,
-                    // so another channel is one tap away.
                     self?.interfaceController?.popTemplate(animated: true) { _, _ in }
                 }
                 completion()
@@ -410,15 +451,30 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 text: "Next page",
                 detailText: "\(page * pageSize + 1)–\(min((page + 1) * pageSize, items.count)) / \(items.count)")
             next.handler = { [weak self] _, completion in
-                self?.showItems(title: title, items: items, page: page + 1)
+                self?.pageItemsInPlace(title: title, items: items, page: page + 1)
                 completion()
             }
             listItems.append(next)
         }
-        let list = CPListTemplate(
-            title: title,
-            sections: [CPListSection(items: listItems)])
-        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+        if page > 0 {
+            let previous = CPListItem(text: "Previous page", detailText: nil)
+            previous.handler = { [weak self] _, completion in
+                self?.pageItemsInPlace(title: title, items: items, page: page - 1)
+                completion()
+            }
+            listItems.insert(previous, at: 0)
+        }
+        return [CPListSection(items: listItems)]
+    }
+
+    private func pageGroupsInPlace(title: String, items: [IPTVChannel], page: Int) {
+        guard let top = interfaceController?.topTemplate as? CPListTemplate else { return }
+        top.updateSections(groupSections(title: title, items: items, page: page))
+    }
+
+    private func pageItemsInPlace(title: String, items: [IPTVChannel], page: Int) {
+        guard let top = interfaceController?.topTemplate as? CPListTemplate else { return }
+        top.updateSections(itemSections(title: title, items: items, page: page))
     }
 
     private func showWebsites() {
@@ -579,8 +635,14 @@ enum IPTVLoader {
     private static func loadXtreamLibrary(_ account: XtreamAccount) async -> IPTVLibrary {
         let base = xtreamBase(account)
         var library = IPTVLibrary()
-        let liveCategories = await categoryNames(account, action: "get_live_categories")
-        for stream in await xtreamJSON(account, action: "get_live_streams") {
+        async let liveCatsTask = categoryNames(account, action: "get_live_categories")
+        async let liveStreamsTask = xtreamJSON(account, action: "get_live_streams")
+        async let vodCatsTask = categoryNames(account, action: "get_vod_categories")
+        async let vodStreamsTask = xtreamJSON(account, action: "get_vod_streams")
+        async let seriesCatsTask = categoryNames(account, action: "get_series_categories")
+        async let seriesTask = xtreamJSON(account, action: "get_series")
+        let liveCategories = await liveCatsTask
+        for stream in await liveStreamsTask {
             guard let name = stream["name"] as? String else { continue }
             let streamID = (stream["stream_id"] as? Int).map(String.init)
                 ?? (stream["stream_id"] as? String) ?? ""
@@ -593,8 +655,8 @@ enum IPTVLoader {
                 group: liveCategories[categoryID] ?? "Live TV"))
         }
         if library.live.isEmpty { lastError = "Xtream login failed or no live channels — check server, username, password" }
-        let vodCategories = await categoryNames(account, action: "get_vod_categories")
-        for stream in await xtreamJSON(account, action: "get_vod_streams") {
+        let vodCategories = await vodCatsTask
+        for stream in await vodStreamsTask {
             guard let name = stream["name"] as? String else { continue }
             let streamID = (stream["stream_id"] as? Int).map(String.init)
                 ?? (stream["stream_id"] as? String) ?? ""
@@ -607,8 +669,8 @@ enum IPTVLoader {
                 urlString: "\(base.server)/movie/\(base.user)/\(base.pass)/\(streamID).\(ext)",
                 group: vodCategories[categoryID] ?? "Movies", kind: "movie"))
         }
-        let seriesCategories = await categoryNames(account, action: "get_series_categories")
-        for stream in await xtreamJSON(account, action: "get_series") {
+        let seriesCategories = await seriesCatsTask
+        for stream in await seriesTask {
             guard let name = stream["name"] as? String else { continue }
             let seriesID = (stream["series_id"] as? Int).map(String.init)
                 ?? (stream["series_id"] as? String) ?? ""
