@@ -22,3 +22,9 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    postBuildScripts:
+      - name: Generate App Icons
+        script: |
+          /usr/bin/env -i PATH="$PATH" HOME="$HOME" /usr/bin/swift "$SRCROOT/Scripts/generate-icons.swift" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+        basedOnDependencyAnalysis: false
