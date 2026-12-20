@@ -313,41 +313,80 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     private func showChannels() {
         Task { @MainActor in
-            let channels = await IPTVLoader.loadChannels()
-            let sections: [CPListSection]
-            if channels.isEmpty {
-                sections = [CPListSection(items: [CPListItem(
-                    text: "No channels yet",
-                    detailText: IPTVLoader.lastError.isEmpty
-                        ? "Add m3u8, M3U, or Xtream in the iPhone app"
-                        : IPTVLoader.lastError)])]
-            } else {
-                // All channels, grouped by category into sections.
-                var order: [String] = []
-                var grouped: [String: [IPTVChannel]] = [:]
-                for channel in channels {
-                    let key = channel.group.isEmpty ? "Channels" : channel.group
-                    if grouped[key] == nil { order.append(key) }
-                    grouped[key, default: []].append(channel)
+            let library = await IPTVLoader.loadLibrary()
+            func libraryItem(_ title: String, _ detail: String,
+                             _ items: [IPTVChannel]) -> CPListItem {
+                let item = CPListItem(text: title, detailText: detail)
+                item.handler = { [weak self] _, completion in
+                    self?.showGroups(title: title, items: items)
+                    completion()
                 }
-                sections = order.map { key in
-                    CPListSection(
-                        items: (grouped[key] ?? []).map { channel in
-                            let item = CPListItem(text: channel.name, detailText: nil)
-                            item.handler = { [weak self] _, completion in
-                                self?.browserViewController?.playStream(channel)
-                                self?.interfaceController?.popTemplate(animated: true) { _, _ in }
-                                completion()
-                            }
-                            return item
-                        },
-                        header: key,
-                        sectionIndexTitle: nil)
-                }
+                return item
             }
-            let list = CPListTemplate(title: "Channels", sections: sections)
+            var items = [
+                libraryItem("Live TV", "\(library.live.count) channels", library.live),
+                libraryItem("Movies", "\(library.movies.count) movies", library.movies),
+                libraryItem("Series", "\(library.series.count) series", library.series)
+            ]
+            if library.live.isEmpty && library.movies.isEmpty && library.series.isEmpty
+                && !IPTVLoader.lastError.isEmpty {
+                items = [CPListItem(text: "No channels yet",
+                                    detailText: IPTVLoader.lastError)]
+            }
+            let list = CPListTemplate(
+                title: "Library",
+                sections: [CPListSection(items: items)])
             interfaceController?.pushTemplate(list, animated: true) { _, _ in }
         }
+    }
+
+    /// Category groups inside Live TV / Movies / Series.
+    private func showGroups(title: String, items: [IPTVChannel]) {
+        var order: [String] = []
+        var grouped: [String: [IPTVChannel]] = [:]
+        for item in items {
+            let key = item.group.isEmpty ? title : item.group
+            if grouped[key] == nil { order.append(key) }
+            grouped[key, default: []].append(item)
+        }
+        let listItems = order.map { key -> CPListItem in
+            let groupItems = grouped[key] ?? []
+            let item = CPListItem(
+                text: key, detailText: "\(groupItems.count) items")
+            item.handler = { [weak self] _, completion in
+                self?.showItems(title: key, items: groupItems)
+                completion()
+            }
+            return item
+        }
+        let list = CPListTemplate(
+            title: title,
+            sections: [CPListSection(items: listItems)])
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+    }
+
+    private func showItems(title: String, items: [IPTVChannel]) {
+        let listItems = items.map { channel -> CPListItem in
+            let item = CPListItem(text: channel.name, detailText: nil)
+            item.handler = { [weak self] _, completion in
+                if channel.kind == "series" {
+                    Task { @MainActor in
+                        let episodes = await IPTVLoader.loadEpisodes(
+                            seriesID: channel.seriesID)
+                        self?.showGroups(title: channel.name, items: episodes)
+                    }
+                } else {
+                    self?.browserViewController?.playStream(channel)
+                    self?.interfaceController?.popToRootTemplate(animated: true) { _, _ in }
+                }
+                completion()
+            }
+            return item
+        }
+        let list = CPListTemplate(
+            title: title,
+            sections: [CPListSection(items: listItems)])
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
     }
 
     private func showWebsites() {
@@ -385,6 +424,14 @@ struct IPTVChannel: Codable, Identifiable, Equatable {
     var name: String
     var urlString: String
     var group: String = ""
+    var kind: String = "live" // live | movie | series
+    var seriesID: String = ""
+}
+
+struct IPTVLibrary {
+    var live: [IPTVChannel] = []
+    var movies: [IPTVChannel] = []
+    var series: [IPTVChannel] = []
 }
 
 struct XtreamAccount: Codable, Equatable {
@@ -444,6 +491,131 @@ enum IPTVLoader {
             channels += await loadXtream(account)
         }
         return channels
+    }
+
+    static func loadLibrary() async -> IPTVLibrary {
+        var library = IPTVLibrary()
+        library.live = IPTVStore.manualChannels
+        let playlist = IPTVStore.playlistURL.trimmingCharacters(in: .whitespaces)
+        if !playlist.isEmpty, let url = URL(string: playlist),
+           let (data, _) = try? await URLSession.shared.data(from: url),
+           let text = String(data: data, encoding: .utf8) {
+            library.live += parseM3U(text)
+        }
+        let account = IPTVStore.xtream
+        if account.isConfigured {
+            let xtream = await loadXtreamLibrary(account)
+            library.live += xtream.live
+            library.movies += xtream.movies
+            library.series += xtream.series
+        }
+        return library
+    }
+
+    private static func xtreamBase(_ account: XtreamAccount) -> (server: String, user: String, pass: String) {
+        var server = account.server.trimmingCharacters(in: .whitespaces)
+        if server.hasSuffix("/") { server.removeLast() }
+        if !server.hasPrefix("http") { server = "http://" + server }
+        let user = account.username.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? account.username
+        let pass = account.password.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? account.password
+        return (server, user, pass)
+    }
+
+    private static func xtreamJSON(_ account: XtreamAccount, action: String,
+                                   extra: String = "") async -> [[String: Any]] {
+        let base = xtreamBase(account)
+        let api = "\(base.server)/player_api.php?username=\(base.user)&password=\(base.pass)&action=\(action)\(extra)"
+        guard let url = URL(string: api),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else { return [] }
+        return array
+    }
+
+    private static func categoryNames(_ account: XtreamAccount, action: String) async -> [String: String] {
+        var names: [String: String] = [:]
+        for category in await xtreamJSON(account, action: action) {
+            let id = (category["category_id"] as? String)
+                ?? (category["category_id"] as? Int).map(String.init) ?? ""
+            if let name = category["category_name"] as? String, !id.isEmpty {
+                names[id] = name
+            }
+        }
+        return names
+    }
+
+    private static func loadXtreamLibrary(_ account: XtreamAccount) async -> IPTVLibrary {
+        let base = xtreamBase(account)
+        var library = IPTVLibrary()
+        let liveCategories = await categoryNames(account, action: "get_live_categories")
+        for stream in await xtreamJSON(account, action: "get_live_streams") {
+            guard let name = stream["name"] as? String else { continue }
+            let streamID = (stream["stream_id"] as? Int).map(String.init)
+                ?? (stream["stream_id"] as? String) ?? ""
+            guard !streamID.isEmpty else { continue }
+            let categoryID = (stream["category_id"] as? String)
+                ?? (stream["category_id"] as? Int).map(String.init) ?? ""
+            library.live.append(IPTVChannel(
+                name: name,
+                urlString: "\(base.server)/live/\(base.user)/\(base.pass)/\(streamID).m3u8",
+                group: liveCategories[categoryID] ?? "Live TV"))
+        }
+        if library.live.isEmpty { lastError = "Xtream login failed or no live channels — check server, username, password" }
+        let vodCategories = await categoryNames(account, action: "get_vod_categories")
+        for stream in await xtreamJSON(account, action: "get_vod_streams") {
+            guard let name = stream["name"] as? String else { continue }
+            let streamID = (stream["stream_id"] as? Int).map(String.init)
+                ?? (stream["stream_id"] as? String) ?? ""
+            guard !streamID.isEmpty else { continue }
+            let ext = (stream["container_extension"] as? String) ?? "mp4"
+            let categoryID = (stream["category_id"] as? String)
+                ?? (stream["category_id"] as? Int).map(String.init) ?? ""
+            library.movies.append(IPTVChannel(
+                name: name,
+                urlString: "\(base.server)/movie/\(base.user)/\(base.pass)/\(streamID).\(ext)",
+                group: vodCategories[categoryID] ?? "Movies", kind: "movie"))
+        }
+        let seriesCategories = await categoryNames(account, action: "get_series_categories")
+        for stream in await xtreamJSON(account, action: "get_series") {
+            guard let name = stream["name"] as? String else { continue }
+            let seriesID = (stream["series_id"] as? Int).map(String.init)
+                ?? (stream["series_id"] as? String) ?? ""
+            guard !seriesID.isEmpty else { continue }
+            let categoryID = (stream["category_id"] as? String)
+                ?? (stream["category_id"] as? Int).map(String.init) ?? ""
+            library.series.append(IPTVChannel(
+                name: name, urlString: "",
+                group: seriesCategories[categoryID] ?? "Series",
+                kind: "series", seriesID: seriesID))
+        }
+        return library
+    }
+
+    static func loadEpisodes(seriesID: String) async -> [IPTVChannel] {
+        let account = IPTVStore.xtream
+        guard account.isConfigured else { return [] }
+        let base = xtreamBase(account)
+        let api = "\(base.server)/player_api.php?username=\(base.user)&password=\(base.pass)&action=get_series_info&series_id=\(seriesID)"
+        guard let url = URL(string: api),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let seasons = root["episodes"] as? [String: Any]
+        else { return [] }
+        var episodes: [IPTVChannel] = []
+        for season in seasons.keys.sorted(by: { (Int($0) ?? 0) < (Int($1) ?? 0) }) {
+            for episode in (seasons[season] as? [[String: Any]] ?? []) {
+                let episodeID = (episode["id"] as? Int).map(String.init)
+                    ?? (episode["id"] as? String) ?? ""
+                guard !episodeID.isEmpty else { continue }
+                let ext = (episode["container_extension"] as? String) ?? "mp4"
+                let title = (episode["title"] as? String) ?? "Episode"
+                episodes.append(IPTVChannel(
+                    name: title,
+                    urlString: "\(base.server)/series/\(base.user)/\(base.pass)/\(episodeID).\(ext)",
+                    group: "Season \(season)", kind: "movie"))
+            }
+        }
+        return episodes
     }
 
     static func parseM3U(_ text: String) -> [IPTVChannel] {
