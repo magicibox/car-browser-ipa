@@ -45,13 +45,18 @@ struct FavoriteSite: Codable, Identifiable, Equatable {
 
 enum FavoritesStore {
     static let defaults: [FavoriteSite] = [
-        FavoriteSite(name: "Magicibox", urlString: "https://magicibox.netlify.app")
+        FavoriteSite(name: "Magicibox", urlString: "https://magicibox.netlify.app"),
+        FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com")
     ]
     static var sites: [FavoriteSite] {
         get {
             guard let data = UserDefaults.standard.data(forKey: "favoriteSites"),
                   let decoded = try? JSONDecoder().decode([FavoriteSite].self, from: data),
                   !decoded.isEmpty else { return defaults }
+            if !decoded.contains(where: { $0.urlString.contains("youtube.com") }) {
+                return decoded + [FavoriteSite(
+                    name: "YouTube", urlString: "https://www.youtube.com")]
+            }
             return decoded
         }
         set {
@@ -90,7 +95,9 @@ func makeAutoplayWebView() -> WKWebView {
     config.userContentController.addUserScript(
         WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: false)
     )
+    config.websiteDataStore = .default() // persistent cookies: YouTube sign-in stays
     let webView = WKWebView(frame: .zero, configuration: config)
+    webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
     webView.scrollView.contentInsetAdjustmentBehavior = .never
     return webView
 }
@@ -341,7 +348,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     /// Category groups inside Live TV / Movies / Series.
-    private func showGroups(title: String, items: [IPTVChannel]) {
+    private func showGroups(title: String, items: [IPTVChannel], page: Int = 0) {
         var order: [String] = []
         var grouped: [String: [IPTVChannel]] = [:]
         for item in items {
@@ -349,7 +356,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             if grouped[key] == nil { order.append(key) }
             grouped[key, default: []].append(item)
         }
-        let listItems = order.map { key -> CPListItem in
+        let pageSize = 20
+        let pageKeys = Array(order.dropFirst(page * pageSize).prefix(pageSize))
+        var listItems = pageKeys.map { key -> CPListItem in
             let groupItems = grouped[key] ?? []
             let item = CPListItem(
                 text: key, detailText: "\(groupItems.count) items")
@@ -359,14 +368,25 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return item
         }
+        if (page + 1) * pageSize < order.count {
+            let next = CPListItem(
+                text: "Next page",
+                detailText: "\(page * pageSize + 1)–\(min((page + 1) * pageSize, order.count)) / \(order.count)")
+            next.handler = { [weak self] _, completion in
+                self?.showGroups(title: title, items: items, page: page + 1)
+                completion()
+            }
+            listItems.append(next)
+        }
         let list = CPListTemplate(
             title: title,
             sections: [CPListSection(items: listItems)])
         interfaceController?.pushTemplate(list, animated: true) { _, _ in }
     }
 
-    private func showItems(title: String, items: [IPTVChannel]) {
-        let listItems = items.map { channel -> CPListItem in
+    private func showItems(title: String, items: [IPTVChannel], page: Int = 0) {
+        let pageSize = 20
+        var listItems = items.dropFirst(page * pageSize).prefix(pageSize).map { channel -> CPListItem in
             let item = CPListItem(text: channel.name, detailText: nil)
             item.handler = { [weak self] _, completion in
                 if channel.kind == "series" {
@@ -377,11 +397,23 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     }
                 } else {
                     self?.browserViewController?.playStream(channel)
-                    self?.interfaceController?.popToRootTemplate(animated: true) { _, _ in }
+                    // Pop only the channel list, back to its group list,
+                    // so another channel is one tap away.
+                    self?.interfaceController?.popTemplate(animated: true) { _, _ in }
                 }
                 completion()
             }
             return item
+        }
+        if (page + 1) * pageSize < items.count {
+            let next = CPListItem(
+                text: "Next page",
+                detailText: "\(page * pageSize + 1)–\(min((page + 1) * pageSize, items.count)) / \(items.count)")
+            next.handler = { [weak self] _, completion in
+                self?.showItems(title: title, items: items, page: page + 1)
+                completion()
+            }
+            listItems.append(next)
         }
         let list = CPListTemplate(
             title: title,
