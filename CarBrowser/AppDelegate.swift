@@ -313,6 +313,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             },
             makeMapButton(systemName: "forward.fill") {
                 [weak self] in self?.playAdjacent(1)
+            },
+            makeMapButton(systemName: "pause.fill") {
+                [weak self] in self?.browserViewController?.togglePlayPause()
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
@@ -440,7 +443,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     self?.currentItems = items.filter { $0.kind != "series" }
                     self?.currentIndex = self?.currentItems.firstIndex(of: channel) ?? 0
                     self?.browserViewController?.playStream(channel)
-                    self?.interfaceController?.popTemplate(animated: true) { _, _ in }
+                    // Go straight to the video: pop all lists back to the
+                    // map screen where prev/next/pause buttons live.
+                    self?.interfaceController?.popToRootTemplate(animated: true) { _, _ in }
                 }
                 completion()
             }
