@@ -48,8 +48,7 @@ struct FavoriteSite: Codable, Identifiable, Equatable {
 enum FavoritesStore {
     static let defaults: [FavoriteSite] = [
         FavoriteSite(name: "Magicibox", urlString: "https://magicibox.netlify.app"),
-        FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com"),
-        FavoriteSite(name: "Google Maps", urlString: "https://maps.google.com")
+        FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com")
     ]
     static var sites: [FavoriteSite] {
         get {
@@ -59,9 +58,6 @@ enum FavoritesStore {
             var sites = decoded
             if !sites.contains(where: { $0.urlString.contains("youtube.com") }) {
                 sites.append(FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com"))
-            }
-            if !sites.contains(where: { $0.urlString.contains("maps.google") }) {
-                sites.append(FavoriteSite(name: "Google Maps", urlString: "https://maps.google.com"))
             }
             return sites
             return decoded
@@ -123,7 +119,7 @@ final class BrowserViewController: UIViewController {
         cursor.isUserInteractionEnabled = false
         return cursor
     }()
-    private var cursorPoint = CGPoint(x: 300, y: 200)
+    private var cursorPoint = CGPoint(x: 400, y: 250)
     var splitMode = false
     private var splitWithMap = false
     private lazy var mapView: MKMapView = {
@@ -158,6 +154,7 @@ final class BrowserViewController: UIViewController {
         }
         webView.isHidden = splitMode && splitWithMap
         mapView.isHidden = !(splitMode && splitWithMap)
+        player?.play()
         if splitMode && splitWithMap, let location = locationManager.location {
             mapView.setRegion(MKCoordinateRegion(
                 center: location.coordinate,
@@ -178,7 +175,9 @@ final class BrowserViewController: UIViewController {
     func clickCursor() {
         let local = webView.convert(cursorPoint, from: view)
         let js = """
-        (function(){var el=document.elementFromPoint(\(local.x),\(local.y));
+        (function(){var sx=window.innerWidth/\(max(webView.bounds.width,1));
+        var sy=window.innerHeight/\(max(webView.bounds.height,1));
+        var el=document.elementFromPoint(\(local.x)*sx,\(local.y)*sy);
         if(!el) return 'none';
         var target=el.closest('a,button,video,[role=button]')||el;
         if(target.tagName==='VIDEO'){target.paused?target.play():target.pause();return 'video';}
