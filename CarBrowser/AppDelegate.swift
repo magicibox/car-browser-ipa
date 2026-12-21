@@ -129,6 +129,10 @@ final class BrowserViewController: UIViewController {
         return map
     }()
     private let locationManager = CLLocationManager()
+    var onLibrary: (() -> Void)?
+    var onBack: (() -> Void)?
+    var onSplit: (() -> Void)?
+    var onWebsites: (() -> Void)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -137,8 +141,42 @@ final class BrowserViewController: UIViewController {
         view.addSubview(mapView)
         view.addSubview(cursorView)
         locationManager.requestWhenInUseAuthorization()
+        addSideButtons()
         loadPage()
     }
+
+    private func addSideButtons() {
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 18
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+        ])
+        func button(_ symbol: String, _ action: Selector) {
+            let button = UIButton(type: .system)
+            button.setImage(UIImage(systemName: symbol,
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 26)), for: .normal)
+            button.tintColor = .systemCyan
+            button.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+            button.layer.cornerRadius = 24
+            button.widthAnchor.constraint(equalToConstant: 48).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 48).isActive = true
+            button.addTarget(self, action: action, for: .touchUpInside)
+            stack.addArrangedSubview(button)
+        }
+        button("tv", #selector(libraryTapped))
+        button("chevron.backward", #selector(backTapped))
+        button("rectangle.split.2x1", #selector(splitTapped))
+        button("globe", #selector(websitesTapped))
+    }
+
+    @objc private func libraryTapped() { onLibrary?() }
+    @objc private func backTapped() { onBack?() }
+    @objc private func splitTapped() { onSplit?() }
+    @objc private func websitesTapped() { onWebsites?() }
 
     /// Split screen cycles: off -> website -> native map -> off.
     /// IPTV stays on the left 60%.
@@ -389,27 +427,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         window.rootViewController = browser
         window.isHidden = false
 
-        // Native CarPlay buttons (UIKit buttons in the window do not
-        // receive car-screen touches reliably).
-        let mapTemplate = CPMapTemplate()
-        self.mapTemplate = mapTemplate
-        mapTemplate.mapDelegate = self
-        mapTemplate.automaticallyHidesNavigationBar = false
-        // CPMapTemplate shows at most 4 map buttons: channels + playback.
-        // Only 4 side buttons show; give them to the essentials.
-        mapTemplate.mapButtons = [
-            makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
-            makeMapButton(systemName: "chevron.backward") {
-                [weak self] in self?.backToLastGroup()
-            },
-            makeMapButton(systemName: "rectangle.split.2x1") {
-                [weak self] in self?.browserViewController?.toggleSplit()
-            },
-            makeMapButton(systemName: "cursorarrow.click") {
-                [weak self] in self?.enterCursorMode()
-            }
-        ]
-        interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
+        // No map template: it intercepts touches. The window itself
+        // receives direct touches like other CarPlay browser apps, and
+        // lists are pushed only when Library/Websites is tapped.
+        browser.onLibrary = { [weak self] in self?.showChannels() }
+        browser.onBack = { [weak self] in self?.backToLastGroup() }
+        browser.onSplit = { [weak browser] in browser?.toggleSplit() }
+        browser.onWebsites = { [weak self] in self?.showWebsites() }
     }
 
     private func makeMapButton(systemName: String,
