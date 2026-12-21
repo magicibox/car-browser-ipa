@@ -444,7 +444,6 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
         browser.onWebsites = { [weak self] in self?.showWebsites() }
     }
 
-    private func makeMapButton(systemName: String,
     private func presentList(title: String,
                              rows: [(String, String?, () -> Void)]) {
         let list = CarListViewController(title: title, rows: rows)
