@@ -1,5 +1,4 @@
 import UIKit
-import CarPlay
 import SwiftUI
 import WebKit
 import AVKit
@@ -411,15 +410,12 @@ struct SettingsView: View {
 
 @objc(CarPlaySceneDelegate)
 final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
-    private var interfaceController: CPInterfaceController?
-    private var carWindow: CPWindow?
     private var browserViewController: BrowserViewController?
     private var cachedLibrary: IPTVLibrary?
     private var currentItems: [IPTVChannel] = []
     private var currentIndex = 0
     private var lastGroupTitle = ""
     private var lastGroupItems: [IPTVChannel] = []
-    private var mapTemplate: CPMapTemplate?
     private var cursorMode = false
     private var lastSectionTitle = ""
     private var lastSectionItems: [IPTVChannel] = []

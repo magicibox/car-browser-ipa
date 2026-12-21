@@ -15,7 +15,6 @@ targets:
           - "Info.plist"
           - "CarPlay.entitlements"
     dependencies:
-      - sdk: CarPlay.framework
       - sdk: WebKit.framework
       - sdk: AVKit.framework
     settings:
