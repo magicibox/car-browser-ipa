@@ -394,44 +394,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         mapTemplate.mapDelegate = self
         mapTemplate.automaticallyHidesNavigationBar = false
         // CPMapTemplate shows at most 4 map buttons: channels + playback.
+        // Only 4 side buttons show; give them to the essentials.
         mapTemplate.mapButtons = [
             makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
-            makeMapButton(systemName: "backward.fill") {
-                [weak self] in self?.playAdjacent(-1)
-            },
             makeMapButton(systemName: "chevron.backward") {
                 [weak self] in self?.backToLastGroup()
             },
-            makeMapButton(systemName: "forward.fill") {
-                [weak self] in self?.playAdjacent(1)
-            }
-        ]
-        // Websites / fullscreen / refresh live in the navigation bar.
-        func barButton(_ systemName: String,
-                       action: @escaping () -> Void) -> CPBarButton {
-            let button = CPBarButton(type: .image) { _ in
-                Task { @MainActor in action() }
-            }
-            button.image = UIImage(systemName: systemName)
-            return button
-        }
-        mapTemplate.leadingNavigationBarButtons = [
-            barButton("globe") { [weak self] in self?.showWebsites() },
-            barButton("pause.fill") {
-                [weak self] in self?.browserViewController?.togglePlayPause()
-            }
-        ]
-        mapTemplate.trailingNavigationBarButtons = [
-            barButton("arrow.up.left.and.arrow.down.right") {
-                [weak self] in self?.browserViewController?.toggleFill()
-            },
-            barButton("cursorarrow.click") {
-                [weak self] in self?.browserViewController?.clickCursor()
-            },
-            barButton("rectangle.split.2x1") {
+            makeMapButton(systemName: "rectangle.split.2x1") {
                 [weak self] in self?.browserViewController?.toggleSplit()
             },
-            barButton("arrow.up.and.down.and.arrow.left.and.right") {
+            makeMapButton(systemName: "cursorarrow.click") {
                 [weak self] in self?.showCursorControls()
             }
         ]
@@ -519,7 +491,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             control("👆 Click") { [weak self] in
                 self?.browserViewController?.clickCursor()
                 self?.interfaceController?.popTemplate(animated: true) { _, _ in }
-            }
+            },
+            control("⏮ Previous channel") { [weak self] in self?.playAdjacent(-1) },
+            control("⏭ Next channel") { [weak self] in self?.playAdjacent(1) },
+            control("⏸ Pause / Play") { [weak self] in self?.browserViewController?.togglePlayPause() },
+            control("🌐 Websites") { [weak self] in self?.showWebsites() },
+            control("⛶ Fill screen") { [weak self] in self?.browserViewController?.toggleFill() }
         ])])
         interfaceController?.pushTemplate(list, animated: true) { _, _ in }
     }
