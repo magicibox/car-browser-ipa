@@ -26,7 +26,9 @@
 			<array>
 				<string>AppIcon60x60</string>
 			</array>
-		</dict>
+			<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Shows your location on the split-screen map.</string>
+</dict>
 	</dict>
 	<key>NSAppTransportSecurity</key>
 	<dict>

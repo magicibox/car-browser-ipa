@@ -4,6 +4,8 @@ import SwiftUI
 import WebKit
 import AVKit
 import AVFoundation
+import MapKit
+import CoreLocation
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -123,19 +125,44 @@ final class BrowserViewController: UIViewController {
     }()
     private var cursorPoint = CGPoint(x: 300, y: 200)
     var splitMode = false
+    private var splitWithMap = false
+    private lazy var mapView: MKMapView = {
+        let map = MKMapView()
+        map.showsUserLocation = true
+        map.isHidden = true
+        return map
+    }()
+    private let locationManager = CLLocationManager()
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
         view.addSubview(webView)
+        view.addSubview(mapView)
         view.addSubview(cursorView)
+        locationManager.requestWhenInUseAuthorization()
         loadPage()
     }
 
-    /// Split screen: IPTV on the left 60%, website on the right 40%.
+    /// Split screen cycles: off -> website -> native map -> off.
+    /// IPTV stays on the left 60%.
     func toggleSplit() {
-        splitMode.toggle()
-        webView.isHidden = false
+        if !splitMode {
+            splitMode = true
+            splitWithMap = false
+        } else if !splitWithMap {
+            splitWithMap = true
+        } else {
+            splitMode = false
+            splitWithMap = false
+        }
+        webView.isHidden = splitMode && splitWithMap
+        mapView.isHidden = !(splitMode && splitWithMap)
+        if splitMode && splitWithMap, let location = locationManager.location {
+            mapView.setRegion(MKCoordinateRegion(
+                center: location.coordinate,
+                latitudinalMeters: 2000, longitudinalMeters: 2000), animated: false)
+        }
         view.setNeedsLayout()
     }
 
@@ -241,6 +268,7 @@ final class BrowserViewController: UIViewController {
             webView.frame = CGRect(x: splitX, y: 0,
                                    width: view.bounds.width - splitX,
                                    height: view.bounds.height)
+            mapView.frame = webView.frame
         } else {
             playerLayer?.frame = view.bounds
             webView.frame = view.bounds
@@ -364,8 +392,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // receive car-screen touches reliably).
         let mapTemplate = CPMapTemplate()
         mapTemplate.mapDelegate = self
-        // Show CarPlay's own pan interface: its arrows move the web cursor.
-        mapTemplate.showsPanningInterface = true
         mapTemplate.automaticallyHidesNavigationBar = false
         // CPMapTemplate shows at most 4 map buttons: channels + playback.
         mapTemplate.mapButtons = [
@@ -404,6 +430,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             },
             barButton("rectangle.split.2x1") {
                 [weak self] in self?.browserViewController?.toggleSplit()
+            },
+            barButton("arrow.up.and.down.and.arrow.left.and.right") {
+                [weak self] in self?.showCursorControls()
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
@@ -471,6 +500,29 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     func mapTemplateDidBeginPanGesture(_ mapTemplate: CPMapTemplate) {}
     func mapTemplateDidEndPanGesture(_ mapTemplate: CPMapTemplate,
                                      withVelocity velocity: CGPoint) {}
+
+    private func showCursorControls() {
+        func control(_ title: String, _ action: @escaping () -> Void) -> CPListItem {
+            let item = CPListItem(text: title, detailText: nil)
+            item.handler = { _, completion in
+                Task { @MainActor in action() }
+                completion()
+            }
+            return item
+        }
+        let step: CGFloat = 80
+        let list = CPListTemplate(title: "Cursor", sections: [CPListSection(items: [
+            control("⬆ Up") { [weak self] in self?.browserViewController?.moveCursor(dx: 0, dy: -step) },
+            control("⬇ Down") { [weak self] in self?.browserViewController?.moveCursor(dx: 0, dy: step) },
+            control("⬅ Left") { [weak self] in self?.browserViewController?.moveCursor(dx: -step, dy: 0) },
+            control("➡ Right") { [weak self] in self?.browserViewController?.moveCursor(dx: step, dy: 0) },
+            control("👆 Click") { [weak self] in
+                self?.browserViewController?.clickCursor()
+                self?.interfaceController?.popTemplate(animated: true) { _, _ in }
+            }
+        ])])
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+    }
 
     private func playAdjacent(_ offset: Int) {
         guard !currentItems.isEmpty else { return }
