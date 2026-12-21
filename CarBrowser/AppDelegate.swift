@@ -131,17 +131,14 @@ final class BrowserViewController: UIViewController {
     func toggleFill() {
         fillMode.toggle()
         UIView.animate(withDuration: 0.3) {
-            self.webView.transform = self.fillMode
-                ? CGAffineTransform(scaleX: 1.42, y: 1.42)
-                    .translatedBy(x: 0, y: 18)
-                : CGAffineTransform(translationX: 0, y: 26)
+            self.webView.transform = .identity
         }
         if fillMode {
             webView.evaluateJavaScript("""
             (function(){var v=document.querySelector('video');
             if(v){v.style.position='fixed';v.style.top='0';v.style.left='0';
             v.style.width='100vw';v.style.height='100vh';
-            v.style.objectFit='cover';v.style.zIndex='9999';
+            v.style.objectFit='contain';v.style.zIndex='9999';v.style.background='black';
             document.body.style.background='black';}})();
             """, completionHandler: nil)
         }
@@ -232,10 +229,29 @@ final class BrowserViewController: UIViewController {
         }
     }
 
+    func seek(by seconds: Double) {
+        if let ksLayer {
+            let target = max(0, ksLayer.player.currentPlaybackTime + seconds)
+            ksLayer.seek(time: target) { _ in }
+        } else if let player {
+            let target = CMTimeAdd(player.currentTime(),
+                                   CMTime(seconds: seconds, preferredTimescale: 1))
+            player.seek(to: target)
+        }
+    }
+
     func resumeStream() { player?.play() }
     func pauseStream() { player?.pause() }
 
     func togglePlayPause() {
+        if let ksLayer {
+            if ksLayer.state == .buffering || ksLayer.state == .readyToPlay {
+                ksLayer.pause()
+            } else {
+                ksLayer.play()
+            }
+            return
+        }
         guard let player else { return }
         if player.rate > 0 { player.pause() } else { player.play() }
     }
@@ -392,16 +408,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
         mapTemplate.leadingNavigationBarButtons = [
             barButton("globe") { [weak self] in self?.showWebsites() },
-            barButton("pause.fill") {
-                [weak self] in self?.browserViewController?.togglePlayPause()
+            barButton("gobackward.30") {
+                [weak self] in self?.browserViewController?.seek(by: -30)
             }
         ]
         mapTemplate.trailingNavigationBarButtons = [
             barButton("arrow.up.left.and.arrow.down.right") {
                 [weak self] in self?.browserViewController?.toggleFill()
             },
-            barButton("arrow.clockwise") {
-                [weak self] in self?.browserViewController?.reloadPage()
+            barButton("goforward.30") {
+                [weak self] in self?.browserViewController?.seek(by: 30)
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
