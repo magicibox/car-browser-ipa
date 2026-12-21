@@ -109,6 +109,7 @@ final class BrowserViewController: UIViewController {
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
     private var ksLayer: KSPlayerLayer?
+    private var ksSeekOffset: Double = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -190,6 +191,7 @@ final class BrowserViewController: UIViewController {
                 view.addSubview(ksView)
             }
             ksLayer = layer
+            ksSeekOffset = 0
             layer.play()
             return
         }
@@ -231,8 +233,8 @@ final class BrowserViewController: UIViewController {
 
     func seek(by seconds: Double) {
         if let ksLayer {
-            let target = max(0, ksLayer.player.currentTime + seconds)
-            ksLayer.seek(time: target)
+            ksSeekOffset += seconds
+            ksLayer.seek(time: max(0, ksSeekOffset))
         } else if let player {
             let target = CMTimeAdd(player.currentTime(),
                                    CMTime(seconds: seconds, preferredTimescale: 1))
@@ -245,11 +247,7 @@ final class BrowserViewController: UIViewController {
 
     func togglePlayPause() {
         if let ksLayer {
-            if ksLayer.state == .buffering || ksLayer.state == .readyToPlay {
-                ksLayer.pause()
-            } else {
-                ksLayer.play()
-            }
+            ksLayer.pause()
             return
         }
         guard let player else { return }
