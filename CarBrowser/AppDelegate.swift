@@ -439,6 +439,17 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
         browser.onSplit = { [weak browser] in browser?.toggleSplit() }
         browser.onWebsites = { [weak self] in self?.showWebsites() }
         let map = CPMapTemplate()
+        func mapButton(_ symbol: String, _ action: @escaping () -> Void) -> CPMapButton {
+            let button = CPMapButton { _ in action() }
+            button.image = UIImage(systemName: symbol)
+            return button
+        }
+        map.mapButtons = [
+            mapButton("tv") { [weak self] in self?.showChannels() },
+            mapButton("chevron.backward") { [weak self] in self?.backToLastGroup() },
+            mapButton("rectangle.split.2x1") { [weak browser] in browser?.toggleSplit() },
+            mapButton("globe") { [weak self] in self?.showWebsites() }
+        ]
         interfaceController.setRootTemplate(map, animated: true, completion: nil)
     }
     private var browserViewController: BrowserViewController?
@@ -967,7 +978,7 @@ struct TrackpadView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Build 53 Google Maps pane. Drag to move the cursor. Tap to click.")
+            Text("Build 54 map buttons. Drag to move the cursor. Tap to click.")
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
             RoundedRectangle(cornerRadius: 24)
