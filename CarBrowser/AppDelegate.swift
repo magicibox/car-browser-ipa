@@ -11,6 +11,21 @@ import CoreLocation
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        CarDiag.log("config for role=\(connectingSceneSession.role.rawValue)")
+        if connectingSceneSession.role.rawValue == "UIWindowSceneSessionRoleCarPlay" {
+            return UISceneConfiguration(name: "CarPlay", sessionRole: connectingSceneSession.role)
+        }
+        if connectingSceneSession.role.rawValue == "CPTemplateApplicationSceneSessionRoleApplication" {
+            return UISceneConfiguration(name: "CarPlayTemplate", sessionRole: connectingSceneSession.role)
+        }
+        return UISceneConfiguration(name: "Phone", sessionRole: connectingSceneSession.role)
+    }
+
+    func application(
+        _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool { true }
 
