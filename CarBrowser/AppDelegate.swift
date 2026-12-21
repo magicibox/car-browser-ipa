@@ -29,6 +29,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
+enum CarDiag {
+    static func log(_ message: String) {
+        var lines = UserDefaults.standard.stringArray(forKey: "carDiag") ?? []
+        lines.append(message)
+        UserDefaults.standard.set(Array(lines.suffix(30)), forKey: "carDiag")
+    }
+}
+
 enum PageStore {
     static let defaultURL = "https://magicibox.netlify.app"
     static var urlString: String {
@@ -135,6 +143,7 @@ final class BrowserViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        CarDiag.log("browser viewDidLoad")
         BrowserViewController.shared = self
         view.backgroundColor = .black
         view.addSubview(webView)
@@ -330,7 +339,11 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
         willConnectTo session: UISceneSession,
         options connectionOptions: UIScene.ConnectionOptions
     ) {
-        guard let windowScene = scene as? UIWindowScene else { return }
+        CarDiag.log("car scene connect role=\(session.role.rawValue)")
+        guard let windowScene = scene as? UIWindowScene else {
+            CarDiag.log("car scene not UIWindowScene: \(type(of: scene))")
+            return
+        }
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UIHostingController(rootView: TabView {
             SettingsView()
@@ -425,13 +438,19 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     // the same route CarTubePlus uses: full window, direct touches.
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                options connectionOptions: UIScene.ConnectionOptions) {
-        guard let windowScene = scene as? UIWindowScene else { return }
+        CarDiag.log("car scene connect role=\(session.role.rawValue)")
+        guard let windowScene = scene as? UIWindowScene else {
+            CarDiag.log("car scene not UIWindowScene: \(type(of: scene))")
+            return
+        }
         let window = UIWindow(windowScene: windowScene)
         self.window = window
         let browser = BrowserViewController()
         browserViewController = browser
         window.rootViewController = browser
+        CarDiag.log("car root set")
         window.isHidden = false
+        CarDiag.log("car window shown")
         browser.onLibrary = { [weak self] in self?.showChannels() }
         browser.onBack = { [weak self] in self?.backToLastGroup() }
         browser.onSplit = { [weak browser] in browser?.toggleSplit() }
@@ -944,6 +963,10 @@ struct TrackpadView: View {
                                 BrowserViewController.shared?.clickCursor()
                             }
                         })
+            Text((UserDefaults.standard.stringArray(forKey: "carDiag") ?? [])
+                .joined(separator: "\n"))
+                .font(.caption)
+                .multilineTextAlignment(.leading)
             Button("Click") {
                 BrowserViewController.shared?.clickCursor()
             }
