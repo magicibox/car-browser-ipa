@@ -1011,3 +1011,19 @@ final class CarListViewController: UITableViewController {
         rows[indexPath.row].2()
     }
 }
+
+final class PhoneRootViewController: UIHostingController<TabView<TupleView<(some View, some View, some View, some View)>>> {
+    init() {
+        super.init(rootView: TabView {
+            SettingsView()
+                .tabItem { Label("Websites", systemImage: "globe") }
+            NavigationView { IPTVSettingsView() }
+                .tabItem { Label("IPTV", systemImage: "tv") }
+            YouTubeSignInView()
+                .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
+            TrackpadView()
+                .tabItem { Label("Trackpad", systemImage: "hand.point.up.left.fill") }
+        })
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
