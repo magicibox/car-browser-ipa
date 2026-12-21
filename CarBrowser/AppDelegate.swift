@@ -184,6 +184,29 @@ final class BrowserViewController: UIViewController {
         self.player = player
         self.playerLayer = layer
         player.play()
+        let label = UILabel()
+        label.text = "Loading: \(channel.name) [\(url.pathExtension)]"
+        label.textColor = .white
+        label.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        label.font = .systemFont(ofSize: 16)
+        label.frame = CGRect(x: 20, y: 20, width: 700, height: 30)
+        label.tag = 777
+        view.viewWithTag(777)?.removeFromSuperview()
+        view.addSubview(label)
+        NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: player.currentItem, queue: .main) { note in
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey]
+                as? NSError
+            label.text = "Error: \(error?.localizedDescription ?? "unknown")"
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak label] in
+            if let item = player.currentItem, item.status == .failed {
+                label?.text = "Failed: \(item.error?.localizedDescription ?? "") [\(url.pathExtension)]"
+            } else {
+                label?.removeFromSuperview()
+            }
+        }
     }
 
     func resumeStream() { player?.play() }
