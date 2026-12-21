@@ -944,7 +944,7 @@ struct TrackpadView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Drag to move the cursor on the car screen. Tap to click.")
+            Text("Build 51 window-only. Drag to move the cursor. Tap to click.")
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
             RoundedRectangle(cornerRadius: 24)
