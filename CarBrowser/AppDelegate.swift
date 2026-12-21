@@ -411,8 +411,7 @@ struct SettingsView: View {
 }
 
 @objc(CarPlaySceneDelegate)
-final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate,
-                                  CPMapTemplateDelegate {
+final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var interfaceController: CPInterfaceController?
     private var carWindow: CPWindow?
     private var browserViewController: BrowserViewController?
@@ -426,21 +425,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var lastSectionTitle = ""
     private var lastSectionItems: [IPTVChannel] = []
 
-    func templateApplicationScene(
-        _ templateApplicationScene: CPTemplateApplicationScene,
-        didConnect interfaceController: CPInterfaceController,
-        to window: CPWindow
-    ) {
-        self.interfaceController = interfaceController
-        self.carWindow = window
+    var window: UIWindow?
+
+    // Legacy CarPlay window scene (UIWindowSceneSessionRoleCarPlay),
+    // the same route CarTubePlus uses: full window, direct touches.
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+               options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: windowScene)
+        self.window = window
         let browser = BrowserViewController()
         browserViewController = browser
         window.rootViewController = browser
-        window.isHidden = false
-
-        // No map template: it intercepts touches. The window itself
-        // receives direct touches like other CarPlay browser apps, and
-        // lists are pushed only when Library/Websites is tapped.
+        window.makeKeyAndVisible()
         browser.onLibrary = { [weak self] in self?.showChannels() }
         browser.onBack = { [weak self] in self?.backToLastGroup() }
         browser.onSplit = { [weak browser] in browser?.toggleSplit() }
@@ -448,148 +445,24 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func makeMapButton(systemName: String,
-                               action: @escaping () -> Void) -> CPMapButton {
-        let button = CPMapButton { _ in
-            Task { @MainActor in action() }
-        }
-        button.image = UIImage(systemName: systemName)
-        return button
+    private func presentList(title: String,
+                             rows: [(String, String?, () -> Void)]) {
+        let list = CarListViewController(title: title, rows: rows)
+        let nav = UINavigationController(rootViewController: list)
+        nav.modalPresentationStyle = .fullScreen
+        browserViewController?.present(nav, animated: true)
     }
 
-    /// Back from a playing channel to the group list it came from.
+    private func dismissList() {
+        browserViewController?.dismiss(animated: true)
+    }
+
     private func backToLastGroup() {
-        guard !lastGroupItems.isEmpty, let cachedLibrary else {
+        if lastGroupItems.isEmpty {
             showChannels()
-            return
+        } else {
+            showItems(title: lastGroupTitle, items: lastGroupItems)
         }
-        // Rebuild the full stack so native Back walks:
-        // group items -> section groups -> Library -> video.
-        let library = cachedLibrary
-        func libraryItem(_ title: String, _ detail: String,
-                         _ items: [IPTVChannel]) -> CPListItem {
-            let item = CPListItem(text: title, detailText: detail)
-            item.handler = { [weak self] _, completion in
-                self?.lastSectionTitle = title
-                self?.lastSectionItems = items
-                self?.showGroups(title: title, items: items)
-                completion()
-            }
-            return item
-        }
-        let libraryList = CPListTemplate(title: "Library", sections: [CPListSection(items: [
-            libraryItem("Live TV", "\(library.live.count) channels", library.live),
-            libraryItem("Movies", "\(library.movies.count) movies", library.movies),
-            libraryItem("Series", "\(library.series.count) series", library.series)
-        ])])
-        let groupsList = CPListTemplate(
-            title: lastSectionTitle,
-            sections: groupSections(title: lastSectionTitle, items: lastSectionItems, page: 0))
-        let itemsList = CPListTemplate(
-            title: lastGroupTitle,
-            sections: itemSections(title: lastGroupTitle, items: lastGroupItems, page: 0))
-        interfaceController?.pushTemplate(libraryList, animated: false) { [weak self] _, _ in
-            self?.interfaceController?.pushTemplate(groupsList, animated: false) { _, _ in
-                self?.interfaceController?.pushTemplate(itemsList, animated: true) { _, _ in }
-            }
-        }
-    }
-
-    // Dragging on the car screen moves the web cursor (trackpad style).
-    func mapTemplate(_ mapTemplate: CPMapTemplate,
-                     panWith direction: CPMapTemplate.PanDirection) {
-        let step: CGFloat = 60
-        var dx: CGFloat = 0, dy: CGFloat = 0
-        if direction.contains(.left) { dx -= step }
-        if direction.contains(.right) { dx += step }
-        if direction.contains(.up) { dy -= step }
-        if direction.contains(.down) { dy += step }
-        browserViewController?.moveCursor(dx: dx, dy: dy)
-    }
-
-    func mapTemplateDidBeginPanGesture(_ mapTemplate: CPMapTemplate) {}
-    func mapTemplateDidEndPanGesture(_ mapTemplate: CPMapTemplate,
-                                     withVelocity velocity: CGPoint) {}
-
-    /// Cursor mode: side buttons become arrows so the page stays visible.
-    private func enterCursorMode() {
-        cursorMode = true
-        let step: CGFloat = 80
-        mapTemplate?.mapButtons = [
-            makeMapButton(systemName: "arrow.up") {
-                [weak self] in self?.browserViewController?.moveCursor(dx: 0, dy: -step)
-            },
-            makeMapButton(systemName: "arrow.down") {
-                [weak self] in self?.browserViewController?.moveCursor(dx: 0, dy: step)
-            },
-            makeMapButton(systemName: "arrow.left") {
-                [weak self] in self?.browserViewController?.moveCursor(dx: -step, dy: 0)
-            },
-            makeMapButton(systemName: "arrow.right") {
-                [weak self] in self?.browserViewController?.moveCursor(dx: step, dy: 0)
-            }
-        ]
-        func barButton(_ systemName: String,
-                       action: @escaping () -> Void) -> CPBarButton {
-            let button = CPBarButton(type: .image) { _ in
-                Task { @MainActor in action() }
-            }
-            button.image = UIImage(systemName: systemName)
-            return button
-        }
-        mapTemplate?.leadingNavigationBarButtons = [
-            barButton("hand.tap.fill") {
-                [weak self] in self?.browserViewController?.clickCursor()
-            }
-        ]
-        mapTemplate?.trailingNavigationBarButtons = [
-            barButton("xmark.circle.fill") { [weak self] in self?.exitCursorMode() }
-        ]
-    }
-
-    private func exitCursorMode() {
-        cursorMode = false
-        mapTemplate?.leadingNavigationBarButtons = []
-        mapTemplate?.trailingNavigationBarButtons = []
-        mapTemplate?.mapButtons = [
-            makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
-            makeMapButton(systemName: "chevron.backward") {
-                [weak self] in self?.backToLastGroup()
-            },
-            makeMapButton(systemName: "rectangle.split.2x1") {
-                [weak self] in self?.browserViewController?.toggleSplit()
-            },
-            makeMapButton(systemName: "cursorarrow.click") {
-                [weak self] in self?.enterCursorMode()
-            }
-        ]
-    }
-
-    private func showCursorControls() {
-        func control(_ title: String, _ action: @escaping () -> Void) -> CPListItem {
-            let item = CPListItem(text: title, detailText: nil)
-            item.handler = { _, completion in
-                Task { @MainActor in action() }
-                completion()
-            }
-            return item
-        }
-        let step: CGFloat = 80
-        let list = CPListTemplate(title: "Cursor", sections: [CPListSection(items: [
-            control("⬆ Up") { [weak self] in self?.browserViewController?.moveCursor(dx: 0, dy: -step) },
-            control("⬇ Down") { [weak self] in self?.browserViewController?.moveCursor(dx: 0, dy: step) },
-            control("⬅ Left") { [weak self] in self?.browserViewController?.moveCursor(dx: -step, dy: 0) },
-            control("➡ Right") { [weak self] in self?.browserViewController?.moveCursor(dx: step, dy: 0) },
-            control("👆 Click") { [weak self] in
-                self?.browserViewController?.clickCursor()
-                self?.interfaceController?.popTemplate(animated: true) { _, _ in }
-            },
-            control("⏮ Previous channel") { [weak self] in self?.playAdjacent(-1) },
-            control("⏭ Next channel") { [weak self] in self?.playAdjacent(1) },
-            control("⏸ Pause / Play") { [weak self] in self?.browserViewController?.togglePlayPause() },
-            control("🌐 Websites") { [weak self] in self?.showWebsites() },
-            control("⛶ Fill screen") { [weak self] in self?.browserViewController?.toggleFill() }
-        ])])
-        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
     }
 
     private func playAdjacent(_ offset: Int) {
@@ -607,44 +480,23 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 library = await IPTVLoader.loadLibrary()
                 cachedLibrary = library
             }
-            func libraryItem(_ title: String, _ detail: String,
-                             _ items: [IPTVChannel]) -> CPListItem {
-                let item = CPListItem(text: title, detailText: detail)
-                item.handler = { [weak self] _, completion in
+            func row(_ title: String, _ detail: String,
+                     _ items: [IPTVChannel]) -> (String, String?, () -> Void) {
+                (title, detail, { [weak self] in
                     self?.lastSectionTitle = title
                     self?.lastSectionItems = items
                     self?.showGroups(title: title, items: items)
-                    completion()
-                }
-                return item
+                })
             }
-            var items = [
-                libraryItem("Live TV", "\(library.live.count) channels", library.live),
-                libraryItem("Movies", "\(library.movies.count) movies", library.movies),
-                libraryItem("Series", "\(library.series.count) series", library.series)
-            ]
-            if library.live.isEmpty && library.movies.isEmpty && library.series.isEmpty
-                && !IPTVLoader.lastError.isEmpty {
-                items = [CPListItem(text: "No channels yet",
-                                    detailText: IPTVLoader.lastError)]
-            }
-            let list = CPListTemplate(
-                title: "Library",
-                sections: [CPListSection(items: items)])
-            interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+            presentList(title: "Library", rows: [
+                row("Live TV", "\(library.live.count) channels", library.live),
+                row("Movies", "\(library.movies.count) movies", library.movies),
+                row("Series", "\(library.series.count) series", library.series)
+            ])
         }
     }
 
-    /// Category groups inside Live TV / Movies / Series.
-    private func showGroups(title: String, items: [IPTVChannel], page: Int = 0) {
-        let list = CPListTemplate(
-            title: title,
-            sections: groupSections(title: title, items: items, page: page))
-        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
-    }
-
-    private func groupSections(title: String, items: [IPTVChannel],
-                               page: Int) -> [CPListSection] {
+    private func showGroups(title: String, items: [IPTVChannel]) {
         var order: [String] = []
         var grouped: [String: [IPTVChannel]] = [:]
         for item in items {
@@ -652,51 +504,17 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             if grouped[key] == nil { order.append(key) }
             grouped[key, default: []].append(item)
         }
-        let pageSize = 20
-        let pageKeys = Array(order.dropFirst(page * pageSize).prefix(pageSize))
-        var listItems = pageKeys.map { key -> CPListItem in
+        presentList(title: title, rows: order.map { key in
             let groupItems = grouped[key] ?? []
-            let item = CPListItem(text: key, detailText: "\(groupItems.count) items")
-            item.handler = { [weak self] _, completion in
+            return (key, "\(groupItems.count) items", { [weak self] in
                 self?.showItems(title: key, items: groupItems)
-                completion()
-            }
-            return item
-        }
-        if (page + 1) * pageSize < order.count {
-            let next = CPListItem(
-                text: "Next page",
-                detailText: "\(page * pageSize + 1)–\(min((page + 1) * pageSize, order.count)) / \(order.count)")
-            next.handler = { [weak self] _, completion in
-                self?.pageGroupsInPlace(title: title, items: items, page: page + 1)
-                completion()
-            }
-            listItems.append(next)
-        }
-        if page > 0 {
-            let previous = CPListItem(text: "Previous page", detailText: nil)
-            previous.handler = { [weak self] _, completion in
-                self?.pageGroupsInPlace(title: title, items: items, page: page - 1)
-                completion()
-            }
-            listItems.insert(previous, at: 0)
-        }
-        return [CPListSection(items: listItems)]
+            })
+        })
     }
 
-    private func showItems(title: String, items: [IPTVChannel], page: Int = 0) {
-        let list = CPListTemplate(
-            title: title,
-            sections: itemSections(title: title, items: items, page: page))
-        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
-    }
-
-    private func itemSections(title: String, items: [IPTVChannel],
-                              page: Int) -> [CPListSection] {
-        let pageSize = 20
-        var listItems = items.dropFirst(page * pageSize).prefix(pageSize).map { channel -> CPListItem in
-            let item = CPListItem(text: channel.name, detailText: nil)
-            item.handler = { [weak self] _, completion in
+    private func showItems(title: String, items: [IPTVChannel]) {
+        presentList(title: title, rows: items.map { channel in
+            (channel.name, nil, { [weak self] in
                 if channel.kind == "series" {
                     Task { @MainActor in
                         let episodes = await IPTVLoader.loadEpisodes(
@@ -708,70 +526,20 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     self?.lastGroupItems = items
                     self?.currentItems = items.filter { $0.kind != "series" }
                     self?.currentIndex = self?.currentItems.firstIndex(of: channel) ?? 0
+                    self?.dismissList()
                     self?.browserViewController?.playStream(channel)
-                    // Go straight to the video: pop all lists back to the
-                    // map screen where prev/next/pause buttons live.
-                    self?.interfaceController?.popToRootTemplate(animated: true) { _, _ in }
                 }
-                completion()
-            }
-            return item
-        }
-        if (page + 1) * pageSize < items.count {
-            let next = CPListItem(
-                text: "Next page",
-                detailText: "\(page * pageSize + 1)–\(min((page + 1) * pageSize, items.count)) / \(items.count)")
-            next.handler = { [weak self] _, completion in
-                self?.pageItemsInPlace(title: title, items: items, page: page + 1)
-                completion()
-            }
-            listItems.append(next)
-        }
-        if page > 0 {
-            let previous = CPListItem(text: "Previous page", detailText: nil)
-            previous.handler = { [weak self] _, completion in
-                self?.pageItemsInPlace(title: title, items: items, page: page - 1)
-                completion()
-            }
-            listItems.insert(previous, at: 0)
-        }
-        return [CPListSection(items: listItems)]
-    }
-
-    private func pageGroupsInPlace(title: String, items: [IPTVChannel], page: Int) {
-        guard let top = interfaceController?.topTemplate as? CPListTemplate else { return }
-        top.updateSections(groupSections(title: title, items: items, page: page))
-    }
-
-    private func pageItemsInPlace(title: String, items: [IPTVChannel], page: Int) {
-        guard let top = interfaceController?.topTemplate as? CPListTemplate else { return }
-        top.updateSections(itemSections(title: title, items: items, page: page))
+            })
+        })
     }
 
     private func showWebsites() {
-        let items = FavoritesStore.sites.map { site in
-            let item = CPListItem(text: site.name, detailText: site.urlString)
-            item.handler = { [weak self] _, completion in
+        presentList(title: "Websites", rows: FavoritesStore.sites.map { site in
+            (site.name, site.urlString, { [weak self] in
+                self?.dismissList()
                 self?.browserViewController?.openSite(site)
-                self?.interfaceController?.popTemplate(animated: true) { _, _ in }
-                completion()
-            }
-            return item
-        }
-        let list = CPListTemplate(
-            title: "Websites",
-            sections: [CPListSection(items: items)])
-        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
-    }
-
-    func templateApplicationScene(
-        _ templateApplicationScene: CPTemplateApplicationScene,
-        didDisconnectInterfaceController interfaceController: CPInterfaceController,
-        from window: CPWindow
-    ) {
-        self.interfaceController = nil
-        self.carWindow = nil
-        self.browserViewController = nil
+            })
+        })
     }
 }
 
@@ -1189,5 +957,46 @@ struct TrackpadView: View {
             .buttonStyle(.borderedProminent)
             .padding(.bottom)
         }
+    }
+}
+
+/// UIKit list presented over the car window (direct touch).
+final class CarListViewController: UITableViewController {
+    private let rows: [(String, String?, () -> Void)]
+
+    init(title: String, rows: [(String, String?, () -> Void)]) {
+        self.rows = rows
+        super.init(style: .plain)
+        self.title = title
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close, target: self, action: #selector(close))
+    }
+
+    @objc private func close() { dismiss(animated: true) }
+
+    override func tableView(_ tableView: UITableView,
+                            numberOfRowsInSection section: Int) -> Int { rows.count }
+
+    override func tableView(_ tableView: UITableView,
+                            cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        var config = cell.defaultContentConfiguration()
+        config.text = rows[indexPath.row].0
+        config.secondaryText = rows[indexPath.row].1
+        cell.contentConfiguration = config
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView,
+                            didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        rows[indexPath.row].2()
     }
 }
