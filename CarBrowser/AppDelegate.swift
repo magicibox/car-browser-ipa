@@ -416,6 +416,15 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
         let list = CPListTemplate(title: "Magicibox",
                                   sections: [CPListSection(items: [item])])
         interfaceController.setRootTemplate(list, animated: true, completion: nil)
+        // Ask iOS for the CarPlay window scene (direct-touch surface)
+        let role = UISceneSession.Role(rawValue: "UIWindowSceneSessionRoleCarPlay")
+        let activity = NSUserActivity(activityType: "com.local.carbrowser.carplay")
+        UIApplication.shared.requestSceneSessionActivation(
+            nil, userActivity: activity,
+            options: UIScene.ActivationRequestOptions()) { error in
+            CarDiag.log("window scene request error: \(String(describing: error))")
+        }
+        _ = role
     }
     private var browserViewController: BrowserViewController?
     private var cachedLibrary: IPTVLibrary?
