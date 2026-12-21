@@ -430,6 +430,7 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
         to window: CPWindow
     ) {
         CarDiag.log("template connected with window")
+        self.interfaceController = interfaceController
         let browser = BrowserViewController()
         browserViewController = browser
         window.rootViewController = browser
@@ -453,6 +454,7 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
         interfaceController.setRootTemplate(map, animated: true, completion: nil)
     }
     private var browserViewController: BrowserViewController?
+    private var interfaceController: CPInterfaceController?
     private var cachedLibrary: IPTVLibrary?
     private var currentItems: [IPTVChannel] = []
     private var currentIndex = 0
@@ -501,14 +503,18 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
 
     private func presentList(title: String,
                              rows: [(String, String?, () -> Void)]) {
-        let list = CarListViewController(title: title, rows: rows)
-        let nav = UINavigationController(rootViewController: list)
-        nav.modalPresentationStyle = .fullScreen
-        browserViewController?.present(nav, animated: true)
+        let items = rows.map { row -> CPListItem in
+            let item = CPListItem(text: row.0, detailText: row.1)
+            item.handler = { _, completion in row.2(); completion() }
+            return item
+        }
+        let list = CPListTemplate(title: title,
+                                  sections: [CPListSection(items: items)])
+        interfaceController?.pushTemplate(list, animated: true, completion: nil)
     }
 
     private func dismissList() {
-        browserViewController?.dismiss(animated: true)
+        interfaceController?.popToRootTemplate(animated: true, completion: nil)
     }
 
     private func backToLastGroup() {
@@ -978,7 +984,7 @@ struct TrackpadView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Build 54 map buttons. Drag to move the cursor. Tap to click.")
+            Text("Build 55 list templates. Drag to move the cursor. Tap to click.")
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
             RoundedRectangle(cornerRadius: 24)
