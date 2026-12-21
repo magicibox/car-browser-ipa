@@ -140,8 +140,10 @@ final class BrowserViewController: UIViewController {
         BrowserViewController.shared = self
         view.backgroundColor = .black
         view.addSubview(webView)
-        view.addSubview(mapView)
-        view.addSubview(cursorView)
+        webView.isUserInteractionEnabled = true
+        webView.scrollView.isScrollEnabled = true
+        webView.scrollView.delaysContentTouches = false
+        webView.scrollView.canCancelContentTouches = false
         locationManager.requestWhenInUseAuthorization()
         addSideButtons()
         loadPage()
@@ -195,6 +197,10 @@ final class BrowserViewController: UIViewController {
         webView.isHidden = splitMode && splitWithMap
         mapView.isHidden = !(splitMode && splitWithMap)
         player?.play()
+        if splitMode && splitWithMap {
+            if mapView.superview == nil { view.addSubview(mapView) }
+            view.bringSubviewToFront(mapView)
+        }
         if splitMode && splitWithMap, let location = locationManager.location {
             mapView.setRegion(MKCoordinateRegion(
                 center: location.coordinate,
@@ -204,6 +210,7 @@ final class BrowserViewController: UIViewController {
     }
 
     func moveCursor(dx: CGFloat, dy: CGFloat) {
+        if cursorView.superview == nil { view.addSubview(cursorView) }
         cursorPoint.x = min(max(cursorPoint.x + dx, 10), view.bounds.width - 10)
         cursorPoint.y = min(max(cursorPoint.y + dy, 10), view.bounds.height - 10)
         cursorView.frame = CGRect(x: cursorPoint.x - 14, y: cursorPoint.y - 14,
