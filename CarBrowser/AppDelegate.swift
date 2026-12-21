@@ -159,7 +159,9 @@ final class BrowserViewController: UIViewController {
     }
 
     func playStream(_ channel: IPTVChannel) {
-        guard let url = URL(string: channel.urlString) else { return }
+        let encoded = channel.urlString.addingPercentEncoding(
+            withAllowedCharacters: .urlFragmentAllowed) ?? channel.urlString
+        guard let url = URL(string: encoded) else { return }
         stopStream()
         // Silence the website completely so its audio does not continue
         // under the IPTV channel.
@@ -171,7 +173,10 @@ final class BrowserViewController: UIViewController {
         webView.isHidden = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        let player = AVPlayer(url: url)
+        let asset = AVURLAsset(url: url, options: [
+            "AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": "Mozilla/5.0"]
+        ])
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         let layer = AVPlayerLayer(player: player)
         layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
         layer.frame = view.bounds
