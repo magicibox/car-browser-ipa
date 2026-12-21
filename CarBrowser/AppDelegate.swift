@@ -142,7 +142,6 @@ final class BrowserViewController: UIViewController {
         webView.scrollView.isScrollEnabled = true
         webView.scrollView.delaysContentTouches = false
         webView.scrollView.canCancelContentTouches = false
-        locationManager.requestWhenInUseAuthorization()
         addSideButtons()
         loadPage()
     }
@@ -432,7 +431,7 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
         let browser = BrowserViewController()
         browserViewController = browser
         window.rootViewController = browser
-        window.makeKeyAndVisible()
+        window.isHidden = false
         browser.onLibrary = { [weak self] in self?.showChannels() }
         browser.onBack = { [weak self] in self?.backToLastGroup() }
         browser.onSplit = { [weak browser] in browser?.toggleSplit() }
