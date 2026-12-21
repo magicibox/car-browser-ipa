@@ -132,7 +132,7 @@ final class BrowserViewController: UIViewController {
         fillMode.toggle()
         UIView.animate(withDuration: 0.3) {
             self.webView.transform = self.fillMode
-                ? CGAffineTransform(scaleX: 1.18, y: 1.18)
+                ? CGAffineTransform(scaleX: 1.42, y: 1.42)
                     .translatedBy(x: 0, y: 18)
                 : CGAffineTransform(translationX: 0, y: 26)
         }
@@ -579,7 +579,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     Task { @MainActor in
                         let episodes = await IPTVLoader.loadEpisodes(
                             seriesID: channel.seriesID)
-                        self?.showGroups(title: channel.name, items: episodes)
+                        try? await Task.sleep(nanoseconds: 300_000_000)
+                        self?.showGroups(title: channel.name,
+                                         items: Array(episodes.prefix(200)))
                     }
                 } else {
                     self?.lastGroupTitle = title
