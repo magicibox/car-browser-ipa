@@ -233,8 +233,8 @@ final class BrowserViewController: UIViewController {
 
     func seek(by seconds: Double) {
         if let ksLayer {
-            ksSeekOffset += seconds
-            ksLayer.seek(time: max(0, ksSeekOffset)) { _ in }
+            let target = max(0, ksLayer.player.currentPlaybackTime + seconds)
+            ksLayer.seek(time: target, autoPlay: true) { _ in }
         } else if let player {
             let target = CMTimeAdd(player.currentTime(),
                                    CMTime(seconds: seconds, preferredTimescale: 1))
@@ -247,7 +247,7 @@ final class BrowserViewController: UIViewController {
 
     func togglePlayPause() {
         if let ksLayer {
-            ksLayer.pause()
+            if ksLayer.state.isPlaying { ksLayer.pause() } else { ksLayer.play() }
             return
         }
         guard let player else { return }
