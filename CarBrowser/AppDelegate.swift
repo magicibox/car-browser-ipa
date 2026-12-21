@@ -234,7 +234,7 @@ final class BrowserViewController: UIViewController {
     func seek(by seconds: Double) {
         if let ksLayer {
             ksSeekOffset += seconds
-            ksLayer.seek(time: max(0, ksSeekOffset))
+            ksLayer.seek(time: max(0, ksSeekOffset)) { _ in }
         } else if let player {
             let target = CMTimeAdd(player.currentTime(),
                                    CMTime(seconds: seconds, preferredTimescale: 1))
