@@ -4,7 +4,9 @@
 <dict>
 	<key>application-identifier</key>
 	<string>ABCDE12345.com.local.carbrowser</string>
-	<key>com.apple.developer.carplay-maps</key>
+	<key>com.apple.developer.carplay-audio</key>
+	<true/>
+	<key>com.apple.developer.carplay-video</key>
 	<true/>
 	<key>com.apple.developer.team-identifier</key>
 	<string>ABCDE12345</string>
