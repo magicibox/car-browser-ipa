@@ -1,4 +1,5 @@
 import UIKit
+import CarPlay
 import SwiftUI
 import WebKit
 import AVKit
@@ -404,7 +405,18 @@ struct SettingsView: View {
 }
 
 @objc(CarPlaySceneDelegate)
-final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
+final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
+                                  CPTemplateApplicationSceneDelegate {
+    func templateApplicationScene(
+        _ templateApplicationScene: CPTemplateApplicationScene,
+        didConnect interfaceController: CPInterfaceController
+    ) {
+        CarDiag.log("template connected")
+        let item = CPListItem(text: "Magicibox", detailText: nil)
+        let list = CPListTemplate(title: "Magicibox",
+                                  sections: [CPListSection(items: [item])])
+        interfaceController.setRootTemplate(list, animated: true, completion: nil)
+    }
     private var browserViewController: BrowserViewController?
     private var cachedLibrary: IPTVLibrary?
     private var currentItems: [IPTVChannel] = []
