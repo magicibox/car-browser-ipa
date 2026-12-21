@@ -1024,9 +1024,10 @@ final class CarListViewController: UITableViewController {
     }
 }
 
-final class PhoneRootViewController: UIHostingController<TabView<TupleView<(some View, some View, some View, some View)>>> {
-    init() {
-        super.init(rootView: TabView {
+final class PhoneRootViewController: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let host = UIHostingController(rootView: TabView {
             SettingsView()
                 .tabItem { Label("Websites", systemImage: "globe") }
             NavigationView { IPTVSettingsView() }
@@ -1036,6 +1037,10 @@ final class PhoneRootViewController: UIHostingController<TabView<TupleView<(some
             TrackpadView()
                 .tabItem { Label("Trackpad", systemImage: "hand.point.up.left.fill") }
         })
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
     }
-    required init?(coder: NSCoder) { fatalError() }
 }
