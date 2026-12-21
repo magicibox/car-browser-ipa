@@ -130,10 +130,11 @@ final class BrowserViewController: UIViewController {
     private var cursorPoint = CGPoint(x: 400, y: 250)
     var splitMode = false
     private var splitWithMap = false
-    private lazy var mapView: MKMapView = {
-        let map = MKMapView()
-        map.showsUserLocation = true
+    private lazy var mapView: WKWebView = {
+        let map = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
         map.isHidden = true
+        map.load(URLRequest(url: URL(string:
+            "https://maps.google.com/maps?q=&z=15&output=embed")!))
         return map
     }()
     private let locationManager = CLLocationManager()
@@ -209,9 +210,9 @@ final class BrowserViewController: UIViewController {
             view.bringSubviewToFront(mapView)
         }
         if splitMode && splitWithMap, let location = locationManager.location {
-            mapView.setRegion(MKCoordinateRegion(
-                center: location.coordinate,
-                latitudinalMeters: 2000, longitudinalMeters: 2000), animated: false)
+            let c = location.coordinate
+            mapView.load(URLRequest(url: URL(string:
+                "https://maps.google.com/maps?q=\(c.latitude),\(c.longitude)&z=15&output=embed")!))
         }
         view.setNeedsLayout()
     }
@@ -318,6 +319,9 @@ final class BrowserViewController: UIViewController {
             let splitX = view.bounds.width * 0.6
             playerLayer?.frame = CGRect(x: 0, y: 0, width: splitX,
                                         height: view.bounds.height)
+            mapView.frame = CGRect(x: splitX, y: 0,
+                                   width: view.bounds.width - splitX,
+                                   height: view.bounds.height)
             webView.frame = CGRect(x: splitX, y: 0,
                                    width: view.bounds.width - splitX,
                                    height: view.bounds.height)
@@ -418,7 +422,25 @@ struct SettingsView: View {
 }
 
 @objc(CarPlaySceneDelegate)
-final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
+final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
+                                  CPTemplateApplicationSceneDelegate {
+    func templateApplicationScene(
+        _ templateApplicationScene: CPTemplateApplicationScene,
+        didConnect interfaceController: CPInterfaceController,
+        to window: CPWindow
+    ) {
+        CarDiag.log("template connected with window")
+        let browser = BrowserViewController()
+        browserViewController = browser
+        window.rootViewController = browser
+        self.window = window
+        browser.onLibrary = { [weak self] in self?.showChannels() }
+        browser.onBack = { [weak self] in self?.backToLastGroup() }
+        browser.onSplit = { [weak browser] in browser?.toggleSplit() }
+        browser.onWebsites = { [weak self] in self?.showWebsites() }
+        let map = CPMapTemplate()
+        interfaceController.setRootTemplate(map, animated: true, completion: nil)
+    }
     private var browserViewController: BrowserViewController?
     private var cachedLibrary: IPTVLibrary?
     private var currentItems: [IPTVChannel] = []
@@ -945,7 +967,7 @@ struct TrackpadView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Build 52 window-only. Drag to move the cursor. Tap to click.")
+            Text("Build 53 Google Maps pane. Drag to move the cursor. Tap to click.")
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
             RoundedRectangle(cornerRadius: 24)
