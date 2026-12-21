@@ -524,6 +524,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// Category groups inside Live TV / Movies / Series.
     private func showGroups(title: String, items: [IPTVChannel], page: Int = 0) {
+        // CarPlay template stack is shallow; deep series navigation
+        // (Library > Series > group > series > season) crashes on push.
+        if (interfaceController?.templates.count ?? 0) >= 4,
+           let top = interfaceController?.topTemplate as? CPListTemplate {
+            top.updateSections(groupSections(title: title, items: items, page: page))
+            return
+        }
         let list = CPListTemplate(
             title: title,
             sections: groupSections(title: title, items: items, page: page))
@@ -572,6 +579,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func showItems(title: String, items: [IPTVChannel], page: Int = 0) {
+        if (interfaceController?.templates.count ?? 0) >= 4,
+           let top = interfaceController?.topTemplate as? CPListTemplate {
+            top.updateSections(itemSections(title: title, items: items, page: page))
+            return
+        }
         let list = CPListTemplate(
             title: title,
             sections: itemSections(title: title, items: items, page: page))
