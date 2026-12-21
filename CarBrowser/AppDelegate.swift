@@ -31,6 +31,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 enum CarDiag {
     static func log(_ message: String) {
         var lines = UserDefaults.standard.stringArray(forKey: "carDiag") ?? []
+        if message.hasPrefix("config for") { lines = [] }
         lines.append(message)
         UserDefaults.standard.set(Array(lines.suffix(30)), forKey: "carDiag")
         UserDefaults.standard.synchronize()
@@ -944,7 +945,7 @@ struct TrackpadView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Build 51 window-only. Drag to move the cursor. Tap to click.")
+            Text("Build 52 window-only. Drag to move the cursor. Tap to click.")
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
             RoundedRectangle(cornerRadius: 24)
