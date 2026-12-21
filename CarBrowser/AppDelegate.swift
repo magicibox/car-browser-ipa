@@ -214,6 +214,8 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
                 .tabItem { Label("Websites", systemImage: "globe") }
             NavigationView { IPTVSettingsView() }
                 .tabItem { Label("IPTV", systemImage: "tv") }
+            YouTubeSignInView()
+                .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
         })
         window.makeKeyAndVisible()
         self.window = window
@@ -290,6 +292,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var currentIndex = 0
     private var lastGroupTitle = ""
     private var lastGroupItems: [IPTVChannel] = []
+    private var lastSectionTitle = ""
+    private var lastSectionItems: [IPTVChannel] = []
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -356,10 +360,39 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// Back from a playing channel to the group list it came from.
     private func backToLastGroup() {
-        if lastGroupItems.isEmpty {
+        guard !lastGroupItems.isEmpty, let cachedLibrary else {
             showChannels()
-        } else {
-            showItems(title: lastGroupTitle, items: lastGroupItems)
+            return
+        }
+        // Rebuild the full stack so native Back walks:
+        // group items -> section groups -> Library -> video.
+        let library = cachedLibrary
+        func libraryItem(_ title: String, _ detail: String,
+                         _ items: [IPTVChannel]) -> CPListItem {
+            let item = CPListItem(text: title, detailText: detail)
+            item.handler = { [weak self] _, completion in
+                self?.lastSectionTitle = title
+                self?.lastSectionItems = items
+                self?.showGroups(title: title, items: items)
+                completion()
+            }
+            return item
+        }
+        let libraryList = CPListTemplate(title: "Library", sections: [CPListSection(items: [
+            libraryItem("Live TV", "\(library.live.count) channels", library.live),
+            libraryItem("Movies", "\(library.movies.count) movies", library.movies),
+            libraryItem("Series", "\(library.series.count) series", library.series)
+        ])])
+        let groupsList = CPListTemplate(
+            title: lastSectionTitle,
+            sections: groupSections(title: lastSectionTitle, items: lastSectionItems, page: 0))
+        let itemsList = CPListTemplate(
+            title: lastGroupTitle,
+            sections: itemSections(title: lastGroupTitle, items: lastGroupItems, page: 0))
+        interfaceController?.pushTemplate(libraryList, animated: false) { [weak self] _, _ in
+            self?.interfaceController?.pushTemplate(groupsList, animated: false) { _, _ in
+                self?.interfaceController?.pushTemplate(itemsList, animated: true) { _, _ in }
+            }
         }
     }
 
@@ -382,6 +415,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                              _ items: [IPTVChannel]) -> CPListItem {
                 let item = CPListItem(text: title, detailText: detail)
                 item.handler = { [weak self] _, completion in
+                    self?.lastSectionTitle = title
+                    self?.lastSectionItems = items
                     self?.showGroups(title: title, items: items)
                     completion()
                 }
@@ -898,4 +933,21 @@ struct IPTVSettingsView: View {
         }
         .navigationTitle("IPTV")
     }
+}
+
+
+/// YouTube sign-in on the iPhone. Uses the default website data store,
+/// so the session is shared with the car screen.
+struct YouTubeSignInView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.allowsInlineMediaPlayback = true
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
