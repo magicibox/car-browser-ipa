@@ -179,11 +179,6 @@ final class BrowserViewController: UIViewController {
         self.player = player
         self.playerLayer = layer
         player.play()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: channel.name,
-            MPMediaItemPropertyArtist: "Magicibox",
-            MPNowPlayingInfoPropertyPlaybackRate: 1.0
-        ]
     }
 
     func resumeStream() { player?.play() }
@@ -223,6 +218,8 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
                 .tabItem { Label("Websites", systemImage: "globe") }
             NavigationView { IPTVSettingsView() }
                 .tabItem { Label("IPTV", systemImage: "tv") }
+            YouTubeSignInView()
+                .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
         })
         window.makeKeyAndVisible()
         self.window = window
@@ -297,6 +294,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var cachedLibrary: IPTVLibrary?
     private var currentItems: [IPTVChannel] = []
     private var currentIndex = 0
+    private var lastGroupTitle = ""
+    private var lastGroupItems: [IPTVChannel] = []
+    private var lastSectionTitle = ""
+    private var lastSectionItems: [IPTVChannel] = []
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -313,23 +314,40 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // Native CarPlay buttons (UIKit buttons in the window do not
         // receive car-screen touches reliably).
         let mapTemplate = CPMapTemplate()
+        // CPMapTemplate shows at most 4 map buttons: channels + playback.
         mapTemplate.mapButtons = [
             makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
-            makeMapButton(systemName: "globe") { [weak self] in self?.showWebsites() },
-            makeMapButton(systemName: "arrow.up.left.and.arrow.down.right") {
-                [weak self] in self?.browserViewController?.toggleFill()
-            },
-            makeMapButton(systemName: "arrow.clockwise") {
-                [weak self] in self?.browserViewController?.reloadPage()
-            },
             makeMapButton(systemName: "backward.fill") {
                 [weak self] in self?.playAdjacent(-1)
             },
+            makeMapButton(systemName: "chevron.backward") {
+                [weak self] in self?.backToLastGroup()
+            },
             makeMapButton(systemName: "forward.fill") {
                 [weak self] in self?.playAdjacent(1)
-            },
-            makeMapButton(systemName: "pause.fill") {
+            }
+        ]
+        // Websites / fullscreen / refresh live in the navigation bar.
+        func barButton(_ systemName: String,
+                       action: @escaping () -> Void) -> CPBarButton {
+            let button = CPBarButton(type: .image) { _ in
+                Task { @MainActor in action() }
+            }
+            button.image = UIImage(systemName: systemName)
+            return button
+        }
+        mapTemplate.leadingNavigationBarButtons = [
+            barButton("globe") { [weak self] in self?.showWebsites() },
+            barButton("pause.fill") {
                 [weak self] in self?.browserViewController?.togglePlayPause()
+            }
+        ]
+        mapTemplate.trailingNavigationBarButtons = [
+            barButton("arrow.up.left.and.arrow.down.right") {
+                [weak self] in self?.browserViewController?.toggleFill()
+            },
+            barButton("arrow.clockwise") {
+                [weak self] in self?.browserViewController?.reloadPage()
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
@@ -345,8 +363,44 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return button
     }
 
-    /// Steering-wheel / headset remote commands: next, previous,
-    /// play, pause, toggle. Volume is handled by the car itself.
+    /// Back from a playing channel to the group list it came from.
+    private func backToLastGroup() {
+        guard !lastGroupItems.isEmpty, let cachedLibrary else {
+            showChannels()
+            return
+        }
+        // Rebuild the full stack so native Back walks:
+        // group items -> section groups -> Library -> video.
+        let library = cachedLibrary
+        func libraryItem(_ title: String, _ detail: String,
+                         _ items: [IPTVChannel]) -> CPListItem {
+            let item = CPListItem(text: title, detailText: detail)
+            item.handler = { [weak self] _, completion in
+                self?.lastSectionTitle = title
+                self?.lastSectionItems = items
+                self?.showGroups(title: title, items: items)
+                completion()
+            }
+            return item
+        }
+        let libraryList = CPListTemplate(title: "Library", sections: [CPListSection(items: [
+            libraryItem("Live TV", "\(library.live.count) channels", library.live),
+            libraryItem("Movies", "\(library.movies.count) movies", library.movies),
+            libraryItem("Series", "\(library.series.count) series", library.series)
+        ])])
+        let groupsList = CPListTemplate(
+            title: lastSectionTitle,
+            sections: groupSections(title: lastSectionTitle, items: lastSectionItems, page: 0))
+        let itemsList = CPListTemplate(
+            title: lastGroupTitle,
+            sections: itemSections(title: lastGroupTitle, items: lastGroupItems, page: 0))
+        interfaceController?.pushTemplate(libraryList, animated: false) { [weak self] _, _ in
+            self?.interfaceController?.pushTemplate(groupsList, animated: false) { _, _ in
+                self?.interfaceController?.pushTemplate(itemsList, animated: true) { _, _ in }
+            }
+        }
+    }
+
     private func setupSteeringWheelControls() {
         let center = MPRemoteCommandCenter.shared()
         center.nextTrackCommand.isEnabled = true
@@ -390,6 +444,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                              _ items: [IPTVChannel]) -> CPListItem {
                 let item = CPListItem(text: title, detailText: detail)
                 item.handler = { [weak self] _, completion in
+                    self?.lastSectionTitle = title
+                    self?.lastSectionItems = items
                     self?.showGroups(title: title, items: items)
                     completion()
                 }
@@ -481,6 +537,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                         self?.showGroups(title: channel.name, items: episodes)
                     }
                 } else {
+                    self?.lastGroupTitle = title
+                    self?.lastGroupItems = items
                     self?.currentItems = items.filter { $0.kind != "series" }
                     self?.currentIndex = self?.currentItems.firstIndex(of: channel) ?? 0
                     self?.browserViewController?.playStream(channel)
@@ -904,4 +962,21 @@ struct IPTVSettingsView: View {
         }
         .navigationTitle("IPTV")
     }
+}
+
+
+/// YouTube sign-in on the iPhone. Uses the default website data store,
+/// so the session is shared with the car screen.
+struct YouTubeSignInView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.allowsInlineMediaPlayback = true
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
