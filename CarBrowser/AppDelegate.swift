@@ -19,9 +19,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         configurationForConnecting connectingSceneSession: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
-        if connectingSceneSession.role == .carTemplateApplication {
+        if connectingSceneSession.role != .windowApplication {
             let config = UISceneConfiguration(name: "CarPlay", sessionRole: connectingSceneSession.role)
-            config.sceneClass = CPTemplateApplicationScene.self
             config.delegateClass = CarPlaySceneDelegate.self
             return config
         }
@@ -410,7 +409,6 @@ struct SettingsView: View {
     }
 }
 
-@objc(CarPlaySceneDelegate)
 @objc(CarPlaySceneDelegate)
 final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var interfaceController: CPInterfaceController?
