@@ -46,17 +46,22 @@ struct FavoriteSite: Codable, Identifiable, Equatable {
 enum FavoritesStore {
     static let defaults: [FavoriteSite] = [
         FavoriteSite(name: "Magicibox", urlString: "https://magicibox.netlify.app"),
-        FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com")
+        FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com"),
+        FavoriteSite(name: "Google Maps", urlString: "https://maps.google.com")
     ]
     static var sites: [FavoriteSite] {
         get {
             guard let data = UserDefaults.standard.data(forKey: "favoriteSites"),
                   let decoded = try? JSONDecoder().decode([FavoriteSite].self, from: data),
                   !decoded.isEmpty else { return defaults }
-            if !decoded.contains(where: { $0.urlString.contains("youtube.com") }) {
-                return decoded + [FavoriteSite(
-                    name: "YouTube", urlString: "https://www.youtube.com")]
+            var sites = decoded
+            if !sites.contains(where: { $0.urlString.contains("youtube.com") }) {
+                sites.append(FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com"))
             }
+            if !sites.contains(where: { $0.urlString.contains("maps.google") }) {
+                sites.append(FavoriteSite(name: "Google Maps", urlString: "https://maps.google.com"))
+            }
+            return sites
             return decoded
         }
         set {
@@ -107,19 +112,52 @@ final class BrowserViewController: UIViewController {
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
 
+    private let cursorView: UIView = {
+        let cursor = UIView()
+        cursor.backgroundColor = .systemYellow
+        cursor.layer.cornerRadius = 9
+        cursor.layer.borderWidth = 2
+        cursor.layer.borderColor = UIColor.black.cgColor
+        cursor.isUserInteractionEnabled = false
+        return cursor
+    }()
+    private var cursorPoint = CGPoint(x: 300, y: 200)
+    var splitMode = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
-        NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: view.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-        ])
-        webView.transform = CGAffineTransform(translationX: 0, y: 26)
+        view.addSubview(cursorView)
         loadPage()
+    }
+
+    /// Split screen: IPTV on the left 60%, website on the right 40%.
+    func toggleSplit() {
+        splitMode.toggle()
+        webView.isHidden = false
+        view.setNeedsLayout()
+    }
+
+    func moveCursor(dx: CGFloat, dy: CGFloat) {
+        cursorPoint.x = min(max(cursorPoint.x + dx, 10), view.bounds.width - 10)
+        cursorPoint.y = min(max(cursorPoint.y + dy, 10), view.bounds.height - 10)
+        cursorView.frame = CGRect(x: cursorPoint.x - 9, y: cursorPoint.y - 9,
+                                  width: 18, height: 18)
+        view.bringSubviewToFront(cursorView)
+    }
+
+    /// Click whatever web element is under the cursor.
+    func clickCursor() {
+        let local = webView.convert(cursorPoint, from: view)
+        let js = """
+        (function(){var el=document.elementFromPoint(\(local.x),\(local.y));
+        if(!el) return 'none';
+        var target=el.closest('a,button,video,[role=button]')||el;
+        if(target.tagName==='VIDEO'){target.paused?target.play():target.pause();return 'video';}
+        target.click(); return target.tagName;})()
+        """
+        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     private var fillMode = false
@@ -160,21 +198,23 @@ final class BrowserViewController: UIViewController {
     func playStream(_ channel: IPTVChannel) {
         guard let url = URL(string: channel.urlString) else { return }
         stopStream()
-        // Silence the website completely so its audio does not continue
-        // under the IPTV channel.
-        webView.evaluateJavaScript(
-            "document.querySelectorAll('video,audio').forEach(function(m){m.pause();m.muted=true;m.removeAttribute('src');m.load();});",
-            completionHandler: nil)
-        webView.stopLoading()
-        webView.loadHTMLString("", baseURL: nil)
-        webView.isHidden = true
+        if !splitMode {
+            // Silence the website completely so its audio does not continue
+            // under the IPTV channel.
+            webView.evaluateJavaScript(
+                "document.querySelectorAll('video,audio').forEach(function(m){m.pause();m.muted=true;m.removeAttribute('src');m.load();});",
+                completionHandler: nil)
+            webView.stopLoading()
+            webView.loadHTMLString("", baseURL: nil)
+            webView.isHidden = true
+        }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         let player = AVPlayer(url: url)
         let layer = AVPlayerLayer(player: player)
         layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
-        layer.frame = view.bounds
         view.layer.addSublayer(layer)
+        view.setNeedsLayout()
         self.player = player
         self.playerLayer = layer
         player.play()
@@ -194,7 +234,19 @@ final class BrowserViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        playerLayer?.frame = view.bounds
+        if splitMode {
+            let splitX = view.bounds.width * 0.6
+            playerLayer?.frame = CGRect(x: 0, y: 0, width: splitX,
+                                        height: view.bounds.height)
+            webView.frame = CGRect(x: splitX, y: 0,
+                                   width: view.bounds.width - splitX,
+                                   height: view.bounds.height)
+        } else {
+            playerLayer?.frame = view.bounds
+            webView.frame = view.bounds
+        }
+        cursorView.frame = CGRect(x: cursorPoint.x - 9, y: cursorPoint.y - 9,
+                                  width: 18, height: 18)
     }
 }
 
@@ -283,7 +335,8 @@ struct SettingsView: View {
 }
 
 @objc(CarPlaySceneDelegate)
-final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
+final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate,
+                                  CPMapTemplateDelegate {
     private var interfaceController: CPInterfaceController?
     private var carWindow: CPWindow?
     private var browserViewController: BrowserViewController?
@@ -310,6 +363,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // Native CarPlay buttons (UIKit buttons in the window do not
         // receive car-screen touches reliably).
         let mapTemplate = CPMapTemplate()
+        mapTemplate.mapDelegate = self
         // CPMapTemplate shows at most 4 map buttons: channels + playback.
         mapTemplate.mapButtons = [
             makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
@@ -342,8 +396,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             barButton("arrow.up.left.and.arrow.down.right") {
                 [weak self] in self?.browserViewController?.toggleFill()
             },
-            barButton("arrow.clockwise") {
-                [weak self] in self?.browserViewController?.reloadPage()
+            barButton("cursorarrow.click") {
+                [weak self] in self?.browserViewController?.clickCursor()
+            },
+            barButton("rectangle.split.2x1") {
+                [weak self] in self?.browserViewController?.toggleSplit()
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
@@ -395,6 +452,22 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
         }
     }
+
+    // Dragging on the car screen moves the web cursor (trackpad style).
+    func mapTemplate(_ mapTemplate: CPMapTemplate,
+                     panWith direction: CPMapTemplate.PanDirection) {
+        let step: CGFloat = 60
+        var dx: CGFloat = 0, dy: CGFloat = 0
+        if direction.contains(.left) { dx -= step }
+        if direction.contains(.right) { dx += step }
+        if direction.contains(.up) { dy -= step }
+        if direction.contains(.down) { dy += step }
+        browserViewController?.moveCursor(dx: dx, dy: dy)
+    }
+
+    func mapTemplateDidBeginPanGesture(_ mapTemplate: CPMapTemplate) {}
+    func mapTemplateDidEndPanGesture(_ mapTemplate: CPMapTemplate,
+                                     withVelocity velocity: CGPoint) {}
 
     private func playAdjacent(_ offset: Int) {
         guard !currentItems.isEmpty else { return }
