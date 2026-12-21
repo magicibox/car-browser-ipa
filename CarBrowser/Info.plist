@@ -51,7 +51,7 @@
 					<key>UISceneConfigurationName</key>
 					<string>Phone</string>
 					<key>UISceneDelegateClassName</key>
-					<string>PhoneSceneDelegate</string>
+					<string>CarPlaySceneDelegate</string>
 				</dict>
 			</array>
 			<key>UIWindowSceneSessionRoleCarPlay</key>

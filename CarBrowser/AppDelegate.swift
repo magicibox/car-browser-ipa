@@ -326,11 +326,7 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
         willConnectTo session: UISceneSession,
         options connectionOptions: UIScene.ConnectionOptions
     ) {
-        CarDiag.log("car scene connect role=\(session.role.rawValue)")
-        guard let windowScene = scene as? UIWindowScene else {
-            CarDiag.log("car scene not UIWindowScene: \(type(of: scene))")
-            return
-        }
+        guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UIHostingController(rootView: TabView {
             SettingsView()
@@ -425,7 +421,15 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     // the same route CarTubePlus uses: full window, direct touches.
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                options connectionOptions: UIScene.ConnectionOptions) {
-        CarDiag.log("car scene connect role=\(session.role.rawValue)")
+        CarDiag.log("scene connect role=\(session.role.rawValue)")
+        if session.role == .windowApplication {
+            guard let windowScene = scene as? UIWindowScene else { return }
+            let window = UIWindow(windowScene: windowScene)
+            self.window = window
+            window.rootViewController = PhoneRootViewController()
+            window.makeKeyAndVisible()
+            return
+        }
         guard let windowScene = scene as? UIWindowScene else {
             CarDiag.log("car scene not UIWindowScene: \(type(of: scene))")
             return
