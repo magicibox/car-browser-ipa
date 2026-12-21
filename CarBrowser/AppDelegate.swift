@@ -4,6 +4,7 @@ import SwiftUI
 import WebKit
 import AVKit
 import AVFoundation
+import MediaPlayer
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -178,7 +179,15 @@ final class BrowserViewController: UIViewController {
         self.player = player
         self.playerLayer = layer
         player.play()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: channel.name,
+            MPMediaItemPropertyArtist: "Magicibox",
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0
+        ]
     }
+
+    func resumeStream() { player?.play() }
+    func pauseStream() { player?.pause() }
 
     func togglePlayPause() {
         guard let player else { return }
@@ -324,6 +333,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
+        setupSteeringWheelControls()
     }
 
     private func makeMapButton(systemName: String,
@@ -333,6 +343,32 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
         button.image = UIImage(systemName: systemName)
         return button
+    }
+
+    /// Steering-wheel / headset remote commands: next, previous,
+    /// play, pause, toggle. Volume is handled by the car itself.
+    private func setupSteeringWheelControls() {
+        let center = MPRemoteCommandCenter.shared()
+        center.nextTrackCommand.isEnabled = true
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            self?.playAdjacent(1); return .success
+        }
+        center.previousTrackCommand.isEnabled = true
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            self?.playAdjacent(-1); return .success
+        }
+        center.togglePlayPauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            self?.browserViewController?.togglePlayPause(); return .success
+        }
+        center.playCommand.isEnabled = true
+        center.playCommand.addTarget { [weak self] _ in
+            self?.browserViewController?.resumeStream(); return .success
+        }
+        center.pauseCommand.isEnabled = true
+        center.pauseCommand.addTarget { [weak self] _ in
+            self?.browserViewController?.pauseStream(); return .success
+        }
     }
 
     private func playAdjacent(_ offset: Int) {
