@@ -4,37 +4,28 @@ import SwiftUI
 import WebKit
 import AVKit
 import AVFoundation
-import MapKit
-import CoreLocation
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
-        configurationForConnecting connectingSceneSession: UISceneSession,
-        options: UIScene.ConnectionOptions
-    ) -> UISceneConfiguration {
-        CarDiag.log("config for role=\(connectingSceneSession.role.rawValue)")
-        if connectingSceneSession.role.rawValue == "UIWindowSceneSessionRoleCarPlay" {
-            return UISceneConfiguration(name: "CarPlay", sessionRole: connectingSceneSession.role)
-        }
-        return UISceneConfiguration(name: "Phone", sessionRole: connectingSceneSession.role)
-    }
-
-    func application(
-        _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool { true }
 
-}
-
-enum CarDiag {
-    static func log(_ message: String) {
-        var lines = UserDefaults.standard.stringArray(forKey: "carDiag") ?? []
-        if message.hasPrefix("config for") { lines = [] }
-        lines.append(message)
-        UserDefaults.standard.set(Array(lines.suffix(30)), forKey: "carDiag")
-        UserDefaults.standard.synchronize()
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        if connectingSceneSession.role == .carTemplateApplication {
+            let config = UISceneConfiguration(name: "CarPlay", sessionRole: connectingSceneSession.role)
+            config.sceneClass = CPTemplateApplicationScene.self
+            config.delegateClass = CarPlaySceneDelegate.self
+            return config
+        }
+        let config = UISceneConfiguration(name: "Phone", sessionRole: connectingSceneSession.role)
+        config.delegateClass = PhoneSceneDelegate.self
+        return config
     }
 }
 
@@ -62,11 +53,10 @@ enum FavoritesStore {
             guard let data = UserDefaults.standard.data(forKey: "favoriteSites"),
                   let decoded = try? JSONDecoder().decode([FavoriteSite].self, from: data),
                   !decoded.isEmpty else { return defaults }
-            var sites = decoded
-            if !sites.contains(where: { $0.urlString.contains("youtube.com") }) {
-                sites.append(FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com"))
+            if !decoded.contains(where: { $0.urlString.contains("youtube.com") }) {
+                return decoded + [FavoriteSite(
+                    name: "YouTube", urlString: "https://www.youtube.com")]
             }
-            return sites
             return decoded
         }
         set {
@@ -113,133 +103,23 @@ func makeAutoplayWebView() -> WKWebView {
 }
 
 final class BrowserViewController: UIViewController {
-    static weak var shared: BrowserViewController?
     private let webView = makeAutoplayWebView()
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
 
-    private let cursorView: UIView = {
-        let cursor = UIView()
-        cursor.backgroundColor = .systemYellow
-        cursor.layer.cornerRadius = 14
-        cursor.layer.borderWidth = 2
-        cursor.layer.borderColor = UIColor.black.cgColor
-        cursor.isUserInteractionEnabled = false
-        return cursor
-    }()
-    private var cursorPoint = CGPoint(x: 400, y: 250)
-    var splitMode = false
-    private var splitWithMap = false
-    private lazy var mapView: WKWebView = {
-        let map = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        map.isHidden = true
-        map.load(URLRequest(url: URL(string:
-            "https://maps.google.com/maps?q=&z=15&output=embed")!))
-        return map
-    }()
-    private let locationManager = CLLocationManager()
-    var onLibrary: (() -> Void)?
-    var onBack: (() -> Void)?
-    var onSplit: (() -> Void)?
-    var onWebsites: (() -> Void)?
-
     override func viewDidLoad() {
         super.viewDidLoad()
-        CarDiag.log("browser viewDidLoad")
-        BrowserViewController.shared = self
         view.backgroundColor = .black
+        webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
-        webView.isUserInteractionEnabled = true
-        webView.scrollView.isScrollEnabled = true
-        webView.scrollView.delaysContentTouches = false
-        webView.scrollView.canCancelContentTouches = false
-        addSideButtons()
-        loadPage()
-    }
-
-    private func addSideButtons() {
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 18
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            webView.topAnchor.constraint(equalTo: view.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
-        func button(_ symbol: String, _ action: Selector) {
-            let button = UIButton(type: .system)
-            button.setImage(UIImage(systemName: symbol,
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: 26)), for: .normal)
-            button.tintColor = .systemCyan
-            button.backgroundColor = UIColor.black.withAlphaComponent(0.45)
-            button.layer.cornerRadius = 24
-            button.widthAnchor.constraint(equalToConstant: 48).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 48).isActive = true
-            button.addTarget(self, action: action, for: .touchUpInside)
-            stack.addArrangedSubview(button)
-        }
-        button("tv", #selector(libraryTapped))
-        button("chevron.backward", #selector(backTapped))
-        button("rectangle.split.2x1", #selector(splitTapped))
-        button("globe", #selector(websitesTapped))
-    }
-
-    @objc private func libraryTapped() { onLibrary?() }
-    @objc private func backTapped() { onBack?() }
-    @objc private func splitTapped() { onSplit?() }
-    @objc private func websitesTapped() { onWebsites?() }
-
-    /// Split screen cycles: off -> website -> native map -> off.
-    /// IPTV stays on the left 60%.
-    func toggleSplit() {
-        if !splitMode {
-            splitMode = true
-            splitWithMap = true
-        } else if splitWithMap {
-            splitWithMap = false
-        } else {
-            splitMode = false
-            splitWithMap = false
-        }
-        webView.isHidden = splitMode
-        mapView.isHidden = !(splitMode && splitWithMap)
-        if splitMode && !splitWithMap { webView.isHidden = false }
-        player?.play()
-        if splitMode && splitWithMap {
-            if mapView.superview == nil { view.addSubview(mapView) }
-            view.bringSubviewToFront(mapView)
-        }
-        if splitMode && splitWithMap, let location = locationManager.location {
-            let c = location.coordinate
-            mapView.load(URLRequest(url: URL(string:
-                "https://maps.google.com/maps?q=\(c.latitude),\(c.longitude)&z=15&output=embed")!))
-        }
-        view.setNeedsLayout()
-    }
-
-    func moveCursor(dx: CGFloat, dy: CGFloat) {
-        if cursorView.superview == nil { view.addSubview(cursorView) }
-        cursorPoint.x = min(max(cursorPoint.x + dx, 10), view.bounds.width - 10)
-        cursorPoint.y = min(max(cursorPoint.y + dy, 10), view.bounds.height - 10)
-        cursorView.frame = CGRect(x: cursorPoint.x - 14, y: cursorPoint.y - 14,
-                                  width: 28, height: 28)
-        view.bringSubviewToFront(cursorView)
-    }
-
-    /// Click whatever web element is under the cursor.
-    func clickCursor() {
-        let local = webView.convert(cursorPoint, from: view)
-        let js = """
-        (function(){var sx=window.innerWidth/\(max(webView.bounds.width,1));
-        var sy=window.innerHeight/\(max(webView.bounds.height,1));
-        var el=document.elementFromPoint(\(local.x)*sx,\(local.y)*sy);
-        if(!el) return 'none';
-        var target=el.closest('a,button,video,[role=button]')||el;
-        if(target.tagName==='VIDEO'){target.paused?target.play():target.pause();return 'video';}
-        target.click(); return target.tagName;})()
-        """
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webView.transform = CGAffineTransform(translationX: 0, y: 26)
+        loadPage()
     }
 
     private var fillMode = false
@@ -280,23 +160,21 @@ final class BrowserViewController: UIViewController {
     func playStream(_ channel: IPTVChannel) {
         guard let url = URL(string: channel.urlString) else { return }
         stopStream()
-        if !splitMode {
-            // Silence the website completely so its audio does not continue
-            // under the IPTV channel.
-            webView.evaluateJavaScript(
-                "document.querySelectorAll('video,audio').forEach(function(m){m.pause();m.muted=true;m.removeAttribute('src');m.load();});",
-                completionHandler: nil)
-            webView.stopLoading()
-            webView.loadHTMLString("", baseURL: nil)
-            webView.isHidden = true
-        }
+        // Silence the website completely so its audio does not continue
+        // under the IPTV channel.
+        webView.evaluateJavaScript(
+            "document.querySelectorAll('video,audio').forEach(function(m){m.pause();m.muted=true;m.removeAttribute('src');m.load();});",
+            completionHandler: nil)
+        webView.stopLoading()
+        webView.loadHTMLString("", baseURL: nil)
+        webView.isHidden = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         let player = AVPlayer(url: url)
         let layer = AVPlayerLayer(player: player)
         layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
+        layer.frame = view.bounds
         view.layer.addSublayer(layer)
-        view.setNeedsLayout()
         self.player = player
         self.playerLayer = layer
         player.play()
@@ -316,23 +194,7 @@ final class BrowserViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if splitMode {
-            let splitX = view.bounds.width * 0.6
-            playerLayer?.frame = CGRect(x: 0, y: 0, width: splitX,
-                                        height: view.bounds.height)
-            mapView.frame = CGRect(x: splitX, y: 0,
-                                   width: view.bounds.width - splitX,
-                                   height: view.bounds.height)
-            webView.frame = CGRect(x: splitX, y: 0,
-                                   width: view.bounds.width - splitX,
-                                   height: view.bounds.height)
-            mapView.frame = webView.frame
-        } else {
-            playerLayer?.frame = view.bounds
-            webView.frame = view.bounds
-        }
-        cursorView.frame = CGRect(x: cursorPoint.x - 14, y: cursorPoint.y - 14,
-                                  width: 28, height: 28)
+        playerLayer?.frame = view.bounds
     }
 }
 
@@ -352,10 +214,6 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
                 .tabItem { Label("Websites", systemImage: "globe") }
             NavigationView { IPTVSettingsView() }
                 .tabItem { Label("IPTV", systemImage: "tv") }
-            YouTubeSignInView()
-                .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
-            TrackpadView()
-                .tabItem { Label("Trackpad", systemImage: "hand.point.up.left.fill") }
         })
         window.makeKeyAndVisible()
         self.window = window
@@ -423,108 +281,58 @@ struct SettingsView: View {
 }
 
 @objc(CarPlaySceneDelegate)
-final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
-                                  CPTemplateApplicationSceneDelegate {
+final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
+    private var interfaceController: CPInterfaceController?
+    private var carWindow: CPWindow?
+    private var browserViewController: BrowserViewController?
+    private var cachedLibrary: IPTVLibrary?
+    private var currentItems: [IPTVChannel] = []
+    private var currentIndex = 0
+
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
         didConnect interfaceController: CPInterfaceController,
         to window: CPWindow
     ) {
-        CarDiag.log("template connected with window")
         self.interfaceController = interfaceController
+        self.carWindow = window
         let browser = BrowserViewController()
         browserViewController = browser
         window.rootViewController = browser
-        self.window = window
-        browser.onLibrary = { [weak self] in self?.showChannels() }
-        browser.onBack = { [weak self] in self?.backToLastGroup() }
-        browser.onSplit = { [weak browser] in browser?.toggleSplit() }
-        browser.onWebsites = { [weak self] in self?.showWebsites() }
-        let map = CPMapTemplate()
-        func mapButton(_ symbol: String, _ action: @escaping () -> Void) -> CPMapButton {
-            let button = CPMapButton { _ in action() }
-            button.image = UIImage(systemName: symbol)
-            return button
-        }
-        map.mapButtons = [
-            mapButton("tv") { [weak self] in self?.showChannels() },
-            mapButton("chevron.backward") { [weak self] in self?.backToLastGroup() },
-            mapButton("rectangle.split.2x1") { [weak browser] in browser?.toggleSplit() },
-            mapButton("globe") { [weak self] in self?.showWebsites() }
-        ]
-        interfaceController.setRootTemplate(map, animated: true, completion: nil)
-    }
-    private var browserViewController: BrowserViewController?
-    private var interfaceController: CPInterfaceController?
-    private var cachedLibrary: IPTVLibrary?
-    private var currentItems: [IPTVChannel] = []
-    private var currentIndex = 0
-    private var lastGroupTitle = ""
-    private var lastGroupItems: [IPTVChannel] = []
-    private var cursorMode = false
-    private var lastSectionTitle = ""
-    private var lastSectionItems: [IPTVChannel] = []
-
-    var window: UIWindow?
-
-    // Legacy CarPlay window scene (UIWindowSceneSessionRoleCarPlay),
-    // the same route CarTubePlus uses: full window, direct touches.
-    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
-               options connectionOptions: UIScene.ConnectionOptions) {
-        CarDiag.log("scene connect role=\(session.role.rawValue)")
-        if session.role == .windowApplication {
-            guard let windowScene = scene as? UIWindowScene else { return }
-            let window = UIWindow(windowScene: windowScene)
-            self.window = window
-            window.rootViewController = PhoneRootViewController()
-            window.makeKeyAndVisible()
-            return
-        }
-        guard let windowScene = scene as? UIWindowScene else {
-            CarDiag.log("car scene not UIWindowScene: \(type(of: scene))")
-            return
-        }
-        CarDiag.log("scene windows=\(windowScene.windows.count) bounds=\(windowScene.coordinateSpace.bounds)")
-        let window = windowScene.windows.first ?? UIWindow(frame: windowScene.coordinateSpace.bounds)
-        window.windowScene = windowScene
-        CarDiag.log("car window created")
-        self.window = window
-        let browser = BrowserViewController()
-        CarDiag.log("browser created")
-        browserViewController = browser
-        window.rootViewController = browser
-        CarDiag.log("car root set")
         window.isHidden = false
-        CarDiag.log("car window shown")
-        browser.onLibrary = { [weak self] in self?.showChannels() }
-        browser.onBack = { [weak self] in self?.backToLastGroup() }
-        browser.onSplit = { [weak browser] in browser?.toggleSplit() }
-        browser.onWebsites = { [weak self] in self?.showWebsites() }
+
+        // Native CarPlay buttons (UIKit buttons in the window do not
+        // receive car-screen touches reliably).
+        let mapTemplate = CPMapTemplate()
+        mapTemplate.mapButtons = [
+            makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
+            makeMapButton(systemName: "globe") { [weak self] in self?.showWebsites() },
+            makeMapButton(systemName: "arrow.up.left.and.arrow.down.right") {
+                [weak self] in self?.browserViewController?.toggleFill()
+            },
+            makeMapButton(systemName: "arrow.clockwise") {
+                [weak self] in self?.browserViewController?.reloadPage()
+            },
+            makeMapButton(systemName: "backward.fill") {
+                [weak self] in self?.playAdjacent(-1)
+            },
+            makeMapButton(systemName: "forward.fill") {
+                [weak self] in self?.playAdjacent(1)
+            },
+            makeMapButton(systemName: "pause.fill") {
+                [weak self] in self?.browserViewController?.togglePlayPause()
+            }
+        ]
+        interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
     }
 
-    private func presentList(title: String,
-                             rows: [(String, String?, () -> Void)]) {
-        let rows = Array(rows.prefix(40))
-        let items = rows.map { row -> CPListItem in
-            let item = CPListItem(text: row.0, detailText: row.1)
-            item.handler = { _, completion in row.2(); completion() }
-            return item
+    private func makeMapButton(systemName: String,
+                               action: @escaping () -> Void) -> CPMapButton {
+        let button = CPMapButton { _ in
+            Task { @MainActor in action() }
         }
-        let list = CPListTemplate(title: title,
-                                  sections: [CPListSection(items: items)])
-        interfaceController?.pushTemplate(list, animated: true, completion: nil)
-    }
-
-    private func dismissList() {
-        interfaceController?.popToRootTemplate(animated: true, completion: nil)
-    }
-
-    private func backToLastGroup() {
-        if lastGroupItems.isEmpty {
-            showChannels()
-        } else {
-            showItems(title: lastGroupTitle, items: lastGroupItems)
-        }
+        button.image = UIImage(systemName: systemName)
+        return button
     }
 
     private func playAdjacent(_ offset: Int) {
@@ -542,23 +350,42 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
                 library = await IPTVLoader.loadLibrary()
                 cachedLibrary = library
             }
-            func row(_ title: String, _ detail: String,
-                     _ items: [IPTVChannel]) -> (String, String?, () -> Void) {
-                (title, detail, { [weak self] in
-                    self?.lastSectionTitle = title
-                    self?.lastSectionItems = items
+            func libraryItem(_ title: String, _ detail: String,
+                             _ items: [IPTVChannel]) -> CPListItem {
+                let item = CPListItem(text: title, detailText: detail)
+                item.handler = { [weak self] _, completion in
                     self?.showGroups(title: title, items: items)
-                })
+                    completion()
+                }
+                return item
             }
-            presentList(title: "Library", rows: [
-                row("Live TV", "\(library.live.count) channels", library.live),
-                row("Movies", "\(library.movies.count) movies", library.movies),
-                row("Series", "\(library.series.count) series", library.series)
-            ])
+            var items = [
+                libraryItem("Live TV", "\(library.live.count) channels", library.live),
+                libraryItem("Movies", "\(library.movies.count) movies", library.movies),
+                libraryItem("Series", "\(library.series.count) series", library.series)
+            ]
+            if library.live.isEmpty && library.movies.isEmpty && library.series.isEmpty
+                && !IPTVLoader.lastError.isEmpty {
+                items = [CPListItem(text: "No channels yet",
+                                    detailText: IPTVLoader.lastError)]
+            }
+            let list = CPListTemplate(
+                title: "Library",
+                sections: [CPListSection(items: items)])
+            interfaceController?.pushTemplate(list, animated: true) { _, _ in }
         }
     }
 
-    private func showGroups(title: String, items: [IPTVChannel]) {
+    /// Category groups inside Live TV / Movies / Series.
+    private func showGroups(title: String, items: [IPTVChannel], page: Int = 0) {
+        let list = CPListTemplate(
+            title: title,
+            sections: groupSections(title: title, items: items, page: page))
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+    }
+
+    private func groupSections(title: String, items: [IPTVChannel],
+                               page: Int) -> [CPListSection] {
         var order: [String] = []
         var grouped: [String: [IPTVChannel]] = [:]
         for item in items {
@@ -566,17 +393,51 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
             if grouped[key] == nil { order.append(key) }
             grouped[key, default: []].append(item)
         }
-        presentList(title: title, rows: order.map { key in
+        let pageSize = 20
+        let pageKeys = Array(order.dropFirst(page * pageSize).prefix(pageSize))
+        var listItems = pageKeys.map { key -> CPListItem in
             let groupItems = grouped[key] ?? []
-            return (key, "\(groupItems.count) items", { [weak self] in
+            let item = CPListItem(text: key, detailText: "\(groupItems.count) items")
+            item.handler = { [weak self] _, completion in
                 self?.showItems(title: key, items: groupItems)
-            })
-        })
+                completion()
+            }
+            return item
+        }
+        if (page + 1) * pageSize < order.count {
+            let next = CPListItem(
+                text: "Next page",
+                detailText: "\(page * pageSize + 1)–\(min((page + 1) * pageSize, order.count)) / \(order.count)")
+            next.handler = { [weak self] _, completion in
+                self?.pageGroupsInPlace(title: title, items: items, page: page + 1)
+                completion()
+            }
+            listItems.append(next)
+        }
+        if page > 0 {
+            let previous = CPListItem(text: "Previous page", detailText: nil)
+            previous.handler = { [weak self] _, completion in
+                self?.pageGroupsInPlace(title: title, items: items, page: page - 1)
+                completion()
+            }
+            listItems.insert(previous, at: 0)
+        }
+        return [CPListSection(items: listItems)]
     }
 
-    private func showItems(title: String, items: [IPTVChannel]) {
-        presentList(title: title, rows: items.map { channel in
-            (channel.name, nil, { [weak self] in
+    private func showItems(title: String, items: [IPTVChannel], page: Int = 0) {
+        let list = CPListTemplate(
+            title: title,
+            sections: itemSections(title: title, items: items, page: page))
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+    }
+
+    private func itemSections(title: String, items: [IPTVChannel],
+                              page: Int) -> [CPListSection] {
+        let pageSize = 20
+        var listItems = items.dropFirst(page * pageSize).prefix(pageSize).map { channel -> CPListItem in
+            let item = CPListItem(text: channel.name, detailText: nil)
+            item.handler = { [weak self] _, completion in
                 if channel.kind == "series" {
                     Task { @MainActor in
                         let episodes = await IPTVLoader.loadEpisodes(
@@ -584,24 +445,72 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
                         self?.showGroups(title: channel.name, items: episodes)
                     }
                 } else {
-                    self?.lastGroupTitle = title
-                    self?.lastGroupItems = items
                     self?.currentItems = items.filter { $0.kind != "series" }
                     self?.currentIndex = self?.currentItems.firstIndex(of: channel) ?? 0
-                    self?.dismissList()
                     self?.browserViewController?.playStream(channel)
+                    // Go straight to the video: pop all lists back to the
+                    // map screen where prev/next/pause buttons live.
+                    self?.interfaceController?.popToRootTemplate(animated: true) { _, _ in }
                 }
-            })
-        })
+                completion()
+            }
+            return item
+        }
+        if (page + 1) * pageSize < items.count {
+            let next = CPListItem(
+                text: "Next page",
+                detailText: "\(page * pageSize + 1)–\(min((page + 1) * pageSize, items.count)) / \(items.count)")
+            next.handler = { [weak self] _, completion in
+                self?.pageItemsInPlace(title: title, items: items, page: page + 1)
+                completion()
+            }
+            listItems.append(next)
+        }
+        if page > 0 {
+            let previous = CPListItem(text: "Previous page", detailText: nil)
+            previous.handler = { [weak self] _, completion in
+                self?.pageItemsInPlace(title: title, items: items, page: page - 1)
+                completion()
+            }
+            listItems.insert(previous, at: 0)
+        }
+        return [CPListSection(items: listItems)]
+    }
+
+    private func pageGroupsInPlace(title: String, items: [IPTVChannel], page: Int) {
+        guard let top = interfaceController?.topTemplate as? CPListTemplate else { return }
+        top.updateSections(groupSections(title: title, items: items, page: page))
+    }
+
+    private func pageItemsInPlace(title: String, items: [IPTVChannel], page: Int) {
+        guard let top = interfaceController?.topTemplate as? CPListTemplate else { return }
+        top.updateSections(itemSections(title: title, items: items, page: page))
     }
 
     private func showWebsites() {
-        presentList(title: "Websites", rows: FavoritesStore.sites.map { site in
-            (site.name, site.urlString, { [weak self] in
-                self?.dismissList()
+        let items = FavoritesStore.sites.map { site in
+            let item = CPListItem(text: site.name, detailText: site.urlString)
+            item.handler = { [weak self] _, completion in
                 self?.browserViewController?.openSite(site)
-            })
-        })
+                self?.interfaceController?.popTemplate(animated: true) { _, _ in }
+                completion()
+            }
+            return item
+        }
+        let list = CPListTemplate(
+            title: "Websites",
+            sections: [CPListSection(items: items)])
+        interfaceController?.pushTemplate(list, animated: true) { _, _ in }
+    }
+
+    func templateApplicationScene(
+        _ templateApplicationScene: CPTemplateApplicationScene,
+        didDisconnectInterfaceController interfaceController: CPInterfaceController,
+        from window: CPWindow
+    ) {
+        self.interfaceController = nil
+        self.carWindow = nil
+        self.browserViewController = nil
     }
 }
 
@@ -960,132 +869,3 @@ struct IPTVSettingsView: View {
         .navigationTitle("IPTV")
     }
 }
-
-
-/// YouTube sign-in on the iPhone. Uses the default website data store,
-/// so the session is shared with the car screen.
-struct YouTubeSignInView: UIViewRepresentable {
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        config.allowsInlineMediaPlayback = true
-        let webView = WKWebView(frame: .zero, configuration: config)
-        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
-        webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
-        return webView
-    }
-
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
-}
-
-
-/// Phone trackpad: drag to move the car-screen cursor, tap to click.
-/// This is how Carvia-style apps control web content on CarPlay.
-struct TrackpadView: View {
-    @State private var lastTranslation: CGSize = .zero
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text("Build 56 maps first, paged lists. Drag to move the cursor. Tap to click.")
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            RoundedRectangle(cornerRadius: 24)
-                .fill(Color.gray.opacity(0.25))
-                .overlay(
-                    Image(systemName: "cursorarrow.motionlines")
-                        .font(.system(size: 44))
-                        .foregroundColor(.secondary))
-                .padding()
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let dx = value.translation.width - lastTranslation.width
-                            let dy = value.translation.height - lastTranslation.height
-                            lastTranslation = value.translation
-                            BrowserViewController.shared?.moveCursor(
-                                dx: dx * 1.6, dy: dy * 1.6)
-                        }
-                        .onEnded { value in
-                            let moved = hypot(value.translation.width,
-                                              value.translation.height)
-                            lastTranslation = .zero
-                            if moved < 8 {
-                                BrowserViewController.shared?.clickCursor()
-                            }
-                        })
-            Text((UserDefaults.standard.stringArray(forKey: "carDiag") ?? [])
-                .joined(separator: "\n"))
-                .font(.caption)
-                .multilineTextAlignment(.leading)
-            Button("Click") {
-                BrowserViewController.shared?.clickCursor()
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.bottom)
-        }
-    }
-}
-
-/// UIKit list presented over the car window (direct touch).
-final class CarListViewController: UITableViewController {
-    private let rows: [(String, String?, () -> Void)]
-
-    init(title: String, rows: [(String, String?, () -> Void)]) {
-        self.rows = rows
-        super.init(style: .plain)
-        self.title = title
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .close, target: self, action: #selector(close))
-    }
-
-    @objc private func close() { dismiss(animated: true) }
-
-    override func tableView(_ tableView: UITableView,
-                            numberOfRowsInSection section: Int) -> Int { rows.count }
-
-    override func tableView(_ tableView: UITableView,
-                            cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-        var config = cell.defaultContentConfiguration()
-        config.text = rows[indexPath.row].0
-        config.secondaryText = rows[indexPath.row].1
-        cell.contentConfiguration = config
-        return cell
-    }
-
-    override func tableView(_ tableView: UITableView,
-                            didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
-        rows[indexPath.row].2()
-    }
-}
-
-final class PhoneRootViewController: UIViewController {
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        let host = UIHostingController(rootView: TabView {
-            SettingsView()
-                .tabItem { Label("Websites", systemImage: "globe") }
-            NavigationView { IPTVSettingsView() }
-                .tabItem { Label("IPTV", systemImage: "tv") }
-            YouTubeSignInView()
-                .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
-            TrackpadView()
-                .tabItem { Label("Trackpad", systemImage: "hand.point.up.left.fill") }
-        })
-        addChild(host)
-        host.view.frame = view.bounds
-        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(host.view)
-        host.didMove(toParent: self)
-    }
-}
-// retrigger 1797875760
-// retrigger2 1797876830
