@@ -485,7 +485,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         browserViewController?.playStream(currentItems[currentIndex])
     }
 
+    private var lastChannelsTap = Date.distantPast
     private func showChannels() {
+        guard Date().timeIntervalSince(lastChannelsTap) > 1.5 else { return }
+        lastChannelsTap = Date()
         Task { @MainActor in
             let library: IPTVLibrary
             if let cachedLibrary {
