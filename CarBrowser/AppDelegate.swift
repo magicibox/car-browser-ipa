@@ -113,7 +113,7 @@ final class BrowserViewController: UIViewController {
     private let cursorView: UIView = {
         let cursor = UIView()
         cursor.backgroundColor = .systemYellow
-        cursor.layer.cornerRadius = 9
+        cursor.layer.cornerRadius = 14
         cursor.layer.borderWidth = 2
         cursor.layer.borderColor = UIColor.black.cgColor
         cursor.isUserInteractionEnabled = false
@@ -166,8 +166,8 @@ final class BrowserViewController: UIViewController {
     func moveCursor(dx: CGFloat, dy: CGFloat) {
         cursorPoint.x = min(max(cursorPoint.x + dx, 10), view.bounds.width - 10)
         cursorPoint.y = min(max(cursorPoint.y + dy, 10), view.bounds.height - 10)
-        cursorView.frame = CGRect(x: cursorPoint.x - 9, y: cursorPoint.y - 9,
-                                  width: 18, height: 18)
+        cursorView.frame = CGRect(x: cursorPoint.x - 14, y: cursorPoint.y - 14,
+                                  width: 28, height: 28)
         view.bringSubviewToFront(cursorView)
     }
 
@@ -272,8 +272,8 @@ final class BrowserViewController: UIViewController {
             playerLayer?.frame = view.bounds
             webView.frame = view.bounds
         }
-        cursorView.frame = CGRect(x: cursorPoint.x - 9, y: cursorPoint.y - 9,
-                                  width: 18, height: 18)
+        cursorView.frame = CGRect(x: cursorPoint.x - 14, y: cursorPoint.y - 14,
+                                  width: 28, height: 28)
     }
 }
 
@@ -372,6 +372,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var currentIndex = 0
     private var lastGroupTitle = ""
     private var lastGroupItems: [IPTVChannel] = []
+    private var mapTemplate: CPMapTemplate?
+    private var cursorMode = false
     private var lastSectionTitle = ""
     private var lastSectionItems: [IPTVChannel] = []
 
@@ -390,6 +392,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // Native CarPlay buttons (UIKit buttons in the window do not
         // receive car-screen touches reliably).
         let mapTemplate = CPMapTemplate()
+        self.mapTemplate = mapTemplate
         mapTemplate.mapDelegate = self
         mapTemplate.automaticallyHidesNavigationBar = false
         // CPMapTemplate shows at most 4 map buttons: channels + playback.
@@ -403,7 +406,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 [weak self] in self?.browserViewController?.toggleSplit()
             },
             makeMapButton(systemName: "cursorarrow.click") {
-                [weak self] in self?.showCursorControls()
+                [weak self] in self?.enterCursorMode()
             }
         ]
         interfaceController.setRootTemplate(mapTemplate, animated: false) { _, _ in }
@@ -471,6 +474,60 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     func mapTemplateDidBeginPanGesture(_ mapTemplate: CPMapTemplate) {}
     func mapTemplateDidEndPanGesture(_ mapTemplate: CPMapTemplate,
                                      withVelocity velocity: CGPoint) {}
+
+    /// Cursor mode: side buttons become arrows so the page stays visible.
+    private func enterCursorMode() {
+        cursorMode = true
+        let step: CGFloat = 80
+        mapTemplate?.mapButtons = [
+            makeMapButton(systemName: "arrow.up") {
+                [weak self] in self?.browserViewController?.moveCursor(dx: 0, dy: -step)
+            },
+            makeMapButton(systemName: "arrow.down") {
+                [weak self] in self?.browserViewController?.moveCursor(dx: 0, dy: step)
+            },
+            makeMapButton(systemName: "arrow.left") {
+                [weak self] in self?.browserViewController?.moveCursor(dx: -step, dy: 0)
+            },
+            makeMapButton(systemName: "arrow.right") {
+                [weak self] in self?.browserViewController?.moveCursor(dx: step, dy: 0)
+            }
+        ]
+        func barButton(_ systemName: String,
+                       action: @escaping () -> Void) -> CPBarButton {
+            let button = CPBarButton(type: .image) { _ in
+                Task { @MainActor in action() }
+            }
+            button.image = UIImage(systemName: systemName)
+            return button
+        }
+        mapTemplate?.leadingNavigationBarButtons = [
+            barButton("hand.tap.fill") {
+                [weak self] in self?.browserViewController?.clickCursor()
+            }
+        ]
+        mapTemplate?.trailingNavigationBarButtons = [
+            barButton("xmark.circle.fill") { [weak self] in self?.exitCursorMode() }
+        ]
+    }
+
+    private func exitCursorMode() {
+        cursorMode = false
+        mapTemplate?.leadingNavigationBarButtons = []
+        mapTemplate?.trailingNavigationBarButtons = []
+        mapTemplate?.mapButtons = [
+            makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
+            makeMapButton(systemName: "chevron.backward") {
+                [weak self] in self?.backToLastGroup()
+            },
+            makeMapButton(systemName: "rectangle.split.2x1") {
+                [weak self] in self?.browserViewController?.toggleSplit()
+            },
+            makeMapButton(systemName: "cursorarrow.click") {
+                [weak self] in self?.enterCursorMode()
+            }
+        ]
+    }
 
     private func showCursorControls() {
         func control(_ title: String, _ action: @escaping () -> Void) -> CPListItem {
