@@ -5,6 +5,7 @@ import WebKit
 import AVKit
 import AVFoundation
 import MediaPlayer
+import KSPlayer
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -107,6 +108,7 @@ final class BrowserViewController: UIViewController {
     private let webView = makeAutoplayWebView()
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
+    private var ksLayer: KSPlayerLayer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -173,6 +175,18 @@ final class BrowserViewController: UIViewController {
         webView.isHidden = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
+        if ["mkv", "avi", "wmv", "flv"].contains(url.pathExtension.lowercased()) {
+            KSOptions.secondPlayerType = KSMEPlayer.self
+            let layer = KSPlayerLayer(url: url, options: KSOptions(), delegate: nil)
+            if let ksView = layer.player.view {
+                ksView.frame = view.bounds
+                ksView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                view.addSubview(ksView)
+            }
+            ksLayer = layer
+            layer.play()
+            return
+        }
         let asset = AVURLAsset(url: url, options: [
             "AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": "Mozilla/5.0"]
         ])
@@ -218,6 +232,9 @@ final class BrowserViewController: UIViewController {
     }
 
     private func stopStream() {
+        ksLayer?.pause()
+        ksLayer?.player.view?.removeFromSuperview()
+        ksLayer = nil
         player?.pause()
         player = nil
         playerLayer?.removeFromSuperlayer()
