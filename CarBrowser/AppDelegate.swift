@@ -364,6 +364,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // receive car-screen touches reliably).
         let mapTemplate = CPMapTemplate()
         mapTemplate.mapDelegate = self
+        // Show CarPlay's own pan interface: its arrows move the web cursor.
+        mapTemplate.showsPanningInterface = true
+        mapTemplate.automaticallyHidesNavigationBar = false
         // CPMapTemplate shows at most 4 map buttons: channels + playback.
         mapTemplate.mapButtons = [
             makeMapButton(systemName: "tv") { [weak self] in self?.showChannels() },
