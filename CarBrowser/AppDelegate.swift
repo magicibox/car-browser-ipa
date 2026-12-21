@@ -195,15 +195,16 @@ final class BrowserViewController: UIViewController {
     func toggleSplit() {
         if !splitMode {
             splitMode = true
-            splitWithMap = false
-        } else if !splitWithMap {
             splitWithMap = true
+        } else if splitWithMap {
+            splitWithMap = false
         } else {
             splitMode = false
             splitWithMap = false
         }
-        webView.isHidden = splitMode && splitWithMap
+        webView.isHidden = splitMode
         mapView.isHidden = !(splitMode && splitWithMap)
+        if splitMode && !splitWithMap { webView.isHidden = false }
         player?.play()
         if splitMode && splitWithMap {
             if mapView.superview == nil { view.addSubview(mapView) }
@@ -503,6 +504,7 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate,
 
     private func presentList(title: String,
                              rows: [(String, String?, () -> Void)]) {
+        let rows = Array(rows.prefix(40))
         let items = rows.map { row -> CPListItem in
             let item = CPListItem(text: row.0, detailText: row.1)
             item.handler = { _, completion in row.2(); completion() }
@@ -984,7 +986,7 @@ struct TrackpadView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Build 55 list templates. Drag to move the cursor. Tap to click.")
+            Text("Build 56 maps first, paged lists. Drag to move the cursor. Tap to click.")
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
             RoundedRectangle(cornerRadius: 24)
