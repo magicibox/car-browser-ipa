@@ -136,11 +136,23 @@ final class BrowserViewController: UIViewController {
         }
         if fillMode {
             webView.evaluateJavaScript("""
-            (function(){var v=document.querySelector('video');
-            if(v){v.style.position='fixed';v.style.top='0';v.style.left='0';
-            v.style.width='100vw';v.style.height='100vh';
-            v.style.objectFit='contain';v.style.zIndex='9999';v.style.background='black';
-            document.body.style.background='black';}})();
+            (function(){
+              function fit(){
+                var v=document.querySelector('video');
+                if(!v) return;
+                if(v.parentNode!==document.body) document.body.appendChild(v);
+                Array.from(document.body.children).forEach(function(el){
+                  if(el!==v) el.style.display='none';
+                });
+                v.style.cssText='position:fixed;top:0;left:0;width:100vw;'
+                  +'height:100vh;object-fit:contain;background:black;z-index:99999;';
+                document.documentElement.style.background='black';
+                document.body.style.background='black';
+                document.body.style.margin='0';
+              }
+              fit();
+              setInterval(fit,1000);
+            })();
             """, completionHandler: nil)
         }
         if let layer = playerLayer {
