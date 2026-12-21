@@ -136,6 +136,15 @@ final class BrowserViewController: UIViewController {
                     .translatedBy(x: 0, y: 18)
                 : CGAffineTransform(translationX: 0, y: 26)
         }
+        if fillMode {
+            webView.evaluateJavaScript("""
+            (function(){var v=document.querySelector('video');
+            if(v){v.style.position='fixed';v.style.top='0';v.style.left='0';
+            v.style.width='100vw';v.style.height='100vh';
+            v.style.objectFit='cover';v.style.zIndex='9999';
+            document.body.style.background='black';}})();
+            """, completionHandler: nil)
+        }
         if let layer = playerLayer {
             layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
         }
@@ -175,7 +184,7 @@ final class BrowserViewController: UIViewController {
         webView.isHidden = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        if ["mkv", "avi", "wmv", "flv"].contains(url.pathExtension.lowercased()) {
+        if channel.kind == "movie" || ["mkv", "avi", "wmv", "flv"].contains(url.pathExtension.lowercased()) {
             KSOptions.secondPlayerType = KSMEPlayer.self
             let layer = KSPlayerLayer(url: url, options: KSOptions(), delegate: nil)
             if let ksView = layer.player.view {
