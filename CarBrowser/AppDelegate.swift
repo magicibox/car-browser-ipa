@@ -34,6 +34,7 @@ enum CarDiag {
         var lines = UserDefaults.standard.stringArray(forKey: "carDiag") ?? []
         lines.append(message)
         UserDefaults.standard.set(Array(lines.suffix(30)), forKey: "carDiag")
+        UserDefaults.standard.synchronize()
     }
 }
 
@@ -444,8 +445,10 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         let window = UIWindow(windowScene: windowScene)
+        CarDiag.log("car window created")
         self.window = window
         let browser = BrowserViewController()
+        CarDiag.log("browser created")
         browserViewController = browser
         window.rootViewController = browser
         CarDiag.log("car root set")
