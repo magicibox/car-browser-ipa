@@ -288,6 +288,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var cachedLibrary: IPTVLibrary?
     private var currentItems: [IPTVChannel] = []
     private var currentIndex = 0
+    private var lastGroupTitle = ""
+    private var lastGroupItems: [IPTVChannel] = []
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -310,8 +312,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             makeMapButton(systemName: "backward.fill") {
                 [weak self] in self?.playAdjacent(-1)
             },
-            makeMapButton(systemName: "pause.fill") {
-                [weak self] in self?.browserViewController?.togglePlayPause()
+            makeMapButton(systemName: "chevron.backward") {
+                [weak self] in self?.backToLastGroup()
             },
             makeMapButton(systemName: "forward.fill") {
                 [weak self] in self?.playAdjacent(1)
@@ -327,7 +329,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             return button
         }
         mapTemplate.leadingNavigationBarButtons = [
-            barButton("globe") { [weak self] in self?.showWebsites() }
+            barButton("globe") { [weak self] in self?.showWebsites() },
+            barButton("pause.fill") {
+                [weak self] in self?.browserViewController?.togglePlayPause()
+            }
         ]
         mapTemplate.trailingNavigationBarButtons = [
             barButton("arrow.up.left.and.arrow.down.right") {
@@ -347,6 +352,15 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
         button.image = UIImage(systemName: systemName)
         return button
+    }
+
+    /// Back from a playing channel to the group list it came from.
+    private func backToLastGroup() {
+        if lastGroupItems.isEmpty {
+            showChannels()
+        } else {
+            showItems(title: lastGroupTitle, items: lastGroupItems)
+        }
     }
 
     private func playAdjacent(_ offset: Int) {
@@ -459,6 +473,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                         self?.showGroups(title: channel.name, items: episodes)
                     }
                 } else {
+                    self?.lastGroupTitle = title
+                    self?.lastGroupItems = items
                     self?.currentItems = items.filter { $0.kind != "series" }
                     self?.currentIndex = self?.currentItems.firstIndex(of: channel) ?? 0
                     self?.browserViewController?.playStream(channel)
