@@ -444,7 +444,9 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
             CarDiag.log("car scene not UIWindowScene: \(type(of: scene))")
             return
         }
-        let window = UIWindow(windowScene: windowScene)
+        CarDiag.log("scene windows=\(windowScene.windows.count) bounds=\(windowScene.coordinateSpace.bounds)")
+        let window = windowScene.windows.first ?? UIWindow(frame: windowScene.coordinateSpace.bounds)
+        window.windowScene = windowScene
         CarDiag.log("car window created")
         self.window = window
         let browser = BrowserViewController()
