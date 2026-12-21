@@ -411,6 +411,7 @@ struct SettingsView: View {
 }
 
 @objc(CarPlaySceneDelegate)
+@objc(CarPlaySceneDelegate)
 final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var interfaceController: CPInterfaceController?
     private var carWindow: CPWindow?
