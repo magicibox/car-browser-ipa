@@ -106,6 +106,7 @@ func makeAutoplayWebView() -> WKWebView {
 }
 
 final class BrowserViewController: UIViewController {
+    static weak var shared: BrowserViewController?
     private let webView = makeAutoplayWebView()
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
@@ -136,6 +137,7 @@ final class BrowserViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        BrowserViewController.shared = self
         view.backgroundColor = .black
         view.addSubview(webView)
         view.addSubview(mapView)
@@ -333,6 +335,8 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
                 .tabItem { Label("IPTV", systemImage: "tv") }
             YouTubeSignInView()
                 .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
+            TrackpadView()
+                .tabItem { Label("Trackpad", systemImage: "hand.point.up.left.fill") }
         })
         window.makeKeyAndVisible()
         self.window = window
@@ -1135,4 +1139,48 @@ struct YouTubeSignInView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+
+/// Phone trackpad: drag to move the car-screen cursor, tap to click.
+/// This is how Carvia-style apps control web content on CarPlay.
+struct TrackpadView: View {
+    @State private var lastTranslation: CGSize = .zero
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Drag to move the cursor on the car screen. Tap to click.")
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+            RoundedRectangle(cornerRadius: 24)
+                .fill(Color.gray.opacity(0.25))
+                .overlay(
+                    Image(systemName: "cursorarrow.motionlines")
+                        .font(.system(size: 44))
+                        .foregroundColor(.secondary))
+                .padding()
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let dx = value.translation.width - lastTranslation.width
+                            let dy = value.translation.height - lastTranslation.height
+                            lastTranslation = value.translation
+                            BrowserViewController.shared?.moveCursor(
+                                dx: dx * 1.6, dy: dy * 1.6)
+                        }
+                        .onEnded { value in
+                            let moved = hypot(value.translation.width,
+                                              value.translation.height)
+                            lastTranslation = .zero
+                            if moved < 8 {
+                                BrowserViewController.shared?.clickCursor()
+                            }
+                        })
+            Button("Click") {
+                BrowserViewController.shared?.clickCursor()
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.bottom)
+        }
+    }
 }
