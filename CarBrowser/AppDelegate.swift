@@ -135,19 +135,24 @@ final class BrowserViewController: UIViewController {
             self.webView.transform = .identity
         }
         if fillMode {
-            webView.evaluateJavaScript("""
-            (function(){
-              var el=document.querySelector('iframe')||document.querySelector('video');
-              if(el){
-                if(el.requestFullscreen) el.requestFullscreen();
-                else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-              }
-            })();
-            """, completionHandler: nil)
+            // Real solution: fetch the Alfajer page, extract its HLS
+            // stream, and play it natively full-screen like IPTV.
+            Task { @MainActor in
+                guard let pageURL = URL(string: "https://tv.alfajertv.com/webos/?channel=fajer1-hd2"),
+                      let (data, _) = try? await URLSession.shared.data(from: pageURL),
+                      let html = String(data: data, encoding: .utf8),
+                      let range = html.range(of: "https://live.alfajertv.com"),
+                      let end = html[range.lowerBound...].firstIndex(of: "\"")
+                else { return }
+                let stream = String(html[range.lowerBound..<end])
+                    .replacingOccurrences(of: "&amp;", with: "&")
+                self.playStream(IPTVChannel(
+                    name: "Alfajer", urlString: stream, group: "", kind: "live"))
+            }
         } else {
-            webView.evaluateJavaScript(
-                "if(document.exitFullscreen)document.exitFullscreen();",
-                completionHandler: nil)
+            stopStream()
+            webView.isHidden = false
+            loadPage()
         }
         if let layer = playerLayer {
             layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
