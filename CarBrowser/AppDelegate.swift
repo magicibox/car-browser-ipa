@@ -134,9 +134,6 @@ final class BrowserViewController: UIViewController {
         if player != nil || ksLayer != nil {
             fillMode.toggle()
             playerLayer?.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
-            if let ksView = ksLayer?.player.view {
-                ksView.contentMode = fillMode ? .scaleAspectFill : .scaleAspectFit
-            }
             return
         }
         fillMode.toggle()
