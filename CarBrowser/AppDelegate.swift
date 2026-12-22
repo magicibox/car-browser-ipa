@@ -138,7 +138,7 @@ final class BrowserViewController: UIViewController {
             webView.evaluateJavaScript("""
             (function(){
               function fit(){
-                var v=document.querySelector('video');
+                var v=document.querySelector('video')||document.querySelector('iframe');
                 if(!v) return;
                 if(v.parentNode!==document.body) document.body.appendChild(v);
                 Array.from(document.body.children).forEach(function(el){
