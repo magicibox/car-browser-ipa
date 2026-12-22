@@ -134,6 +134,7 @@ final class BrowserViewController: UIViewController {
         if player != nil || ksLayer != nil {
             fillMode.toggle()
             playerLayer?.videoGravity = fillMode ? .resize : .resizeAspect
+            ksLayer?.player.contentMode = fillMode ? .scaleToFill : .scaleAspectFit
             return
         }
         fillMode.toggle()
@@ -207,6 +208,7 @@ final class BrowserViewController: UIViewController {
                 ksView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 view.addSubview(ksView)
             }
+            layer.player.contentMode = fillMode ? .scaleToFill : .scaleAspectFit
             ksLayer = layer
             ksSeekOffset = 0
             layer.play()
