@@ -179,6 +179,14 @@ final class BrowserViewController: UIViewController {
         loadPage()
     }
 
+    func playYouTube(videoID: String) {
+        stopStream()
+        webView.isHidden = false
+        if let url = URL(string: "https://www.youtube.com/embed/\(videoID)?autoplay=1&playsinline=1&rel=0") {
+            webView.load(URLRequest(url: url))
+        }
+    }
+
     func loadPage() {
         if let url = URL(string: PageStore.urlString) {
             webView.load(URLRequest(url: url))
@@ -685,6 +693,43 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         top.updateSections(itemSections(title: title, items: items, page: page))
     }
 
+    private func showYouTube() {
+        let loading = CPListTemplate(title: "YouTube", sections: [
+            CPListSection(items: [CPListItem(text: "Loading…", detailText: nil)])])
+        interfaceController?.pushTemplate(loading, animated: true) { _, _ in }
+        Task { @MainActor in
+            var request = URLRequest(url: URL(string: "https://www.youtube.com/?hl=ar&gl=SA")!)
+            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+            let html = (try? await URLSession.shared.data(for: request))
+                .flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
+            var seen = Set<String>()
+            var videos: [(String, String)] = []
+            let pattern = #""videoId":"([A-Za-z0-9_-]{11})".{0,400}?"title":\{"runs":\[\{"text":"([^"]+)""#
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+                    guard let idRange = Range(match.range(at: 1), in: html),
+                          let titleRange = Range(match.range(at: 2), in: html) else { continue }
+                    let id = String(html[idRange])
+                    if seen.insert(id).inserted {
+                        videos.append((id, String(html[titleRange])))
+                    }
+                    if videos.count >= 30 { break }
+                }
+            }
+            let items = videos.map { video in
+                let item = CPListItem(text: video.1, detailText: nil)
+                item.handler = { [weak self] _, completion in
+                    self?.browserViewController?.playYouTube(videoID: video.0)
+                    self?.interfaceController?.popTemplate(animated: true) { _, _ in }
+                    completion()
+                }
+                return item
+            }
+            loading.updateSections([CPListSection(items: items.isEmpty
+                ? [CPListItem(text: "No videos found", detailText: nil)] : items)])
+        }
+    }
+
     private func showWebsites() {
         let items = FavoritesStore.sites.map { site in
             let item = CPListItem(text: site.name, detailText: site.urlString)
@@ -695,9 +740,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return item
         }
+        let youtube = CPListItem(text: "YouTube", detailText: "Native list, tap to play")
+        youtube.handler = { [weak self] _, completion in
+            self?.showYouTube()
+            completion()
+        }
         let list = CPListTemplate(
             title: "Websites",
-            sections: [CPListSection(items: items)])
+            sections: [CPListSection(items: [youtube] + items)])
         interfaceController?.pushTemplate(list, animated: true) { _, _ in }
     }
 
