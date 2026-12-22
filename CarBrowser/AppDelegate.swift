@@ -133,7 +133,7 @@ final class BrowserViewController: UIViewController {
         // IPTV / movie playing: fill button only stretches video.
         if player != nil || ksLayer != nil {
             fillMode.toggle()
-            playerLayer?.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
+            playerLayer?.videoGravity = fillMode ? .resize : .resizeAspect
             return
         }
         fillMode.toggle()
@@ -161,7 +161,7 @@ final class BrowserViewController: UIViewController {
             loadPage()
         }
         if let layer = playerLayer {
-            layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
+            layer.videoGravity = fillMode ? .resize : .resizeAspect
         }
     }
 
@@ -217,7 +217,7 @@ final class BrowserViewController: UIViewController {
         ])
         let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
+        layer.videoGravity = fillMode ? .resize : .resizeAspect
         layer.frame = view.bounds
         view.layer.addSublayer(layer)
         self.player = player
