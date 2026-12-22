@@ -137,28 +137,17 @@ final class BrowserViewController: UIViewController {
         if fillMode {
             webView.evaluateJavaScript("""
             (function(){
-              function fit(){
-                var v=document.querySelector('video')||document.querySelector('iframe');
-                if(!v) return;
-                if(v.parentNode!==document.body) document.body.appendChild(v);
-                Array.from(document.body.children).forEach(function(el){
-                  if(el!==v) el.style.display='none';
-                });
-                if(v.tagName==='IFRAME'){
-                  v.style.cssText='position:fixed;top:-257vh;left:0;width:100vw;'
-                    +'height:357vh;border:0;z-index:99999;';
-                } else {
-                  v.style.cssText='position:fixed;top:0;left:0;width:100vw;'
-                    +'height:100vh;object-fit:contain;background:black;z-index:99999;';
-                }
-                document.documentElement.style.background='black';
-                document.body.style.background='black';
-                document.body.style.margin='0';
+              var el=document.querySelector('iframe')||document.querySelector('video');
+              if(el){
+                if(el.requestFullscreen) el.requestFullscreen();
+                else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
               }
-              fit();
-              setInterval(fit,1000);
             })();
             """, completionHandler: nil)
+        } else {
+            webView.evaluateJavaScript(
+                "if(document.exitFullscreen)document.exitFullscreen();",
+                completionHandler: nil)
         }
         if let layer = playerLayer {
             layer.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
