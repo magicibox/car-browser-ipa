@@ -130,6 +130,15 @@ final class BrowserViewController: UIViewController {
 
     /// Toggles between centered video and fill-screen (scaled up).
     func toggleFill() {
+        // IPTV / movie playing: fill button only stretches video.
+        if player != nil || ksLayer != nil {
+            fillMode.toggle()
+            playerLayer?.videoGravity = fillMode ? .resizeAspectFill : .resizeAspect
+            if let ksView = ksLayer?.player.view {
+                ksView.contentMode = fillMode ? .scaleAspectFill : .scaleAspectFit
+            }
+            return
+        }
         fillMode.toggle()
         UIView.animate(withDuration: 0.3) {
             self.webView.transform = .identity
