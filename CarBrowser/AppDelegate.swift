@@ -99,7 +99,7 @@ func makeAutoplayWebView() -> WKWebView {
     )
     config.websiteDataStore = .default() // persistent cookies: YouTube sign-in stays
     let webView = WKWebView(frame: .zero, configuration: config)
-    webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
     webView.scrollView.contentInsetAdjustmentBehavior = .never
     return webView
 }
@@ -698,8 +698,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             CPListSection(items: [CPListItem(text: "Loading…", detailText: nil)])])
         interfaceController?.pushTemplate(loading, animated: true) { _, _ in }
         Task { @MainActor in
-            var request = URLRequest(url: URL(string: "https://www.youtube.com/?hl=ar&gl=SA")!)
-            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+            var request = URLRequest(url: URL(string: "https://www.youtube.com/results?search_query=%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9&hl=ar&gl=SA")!)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
             let html = (try? await URLSession.shared.data(for: request))
                 .flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
             var seen = Set<String>()
@@ -720,7 +720,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 let item = CPListItem(text: video.1, detailText: nil)
                 item.handler = { [weak self] _, completion in
                     self?.browserViewController?.playYouTube(videoID: video.0)
-                    self?.interfaceController?.popTemplate(animated: true) { _, _ in }
+                    self?.interfaceController?.popToRootTemplate(animated: true) { _, _ in }
                     completion()
                 }
                 return item
@@ -1127,7 +1127,7 @@ struct YouTubeSignInView: UIViewRepresentable {
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
         return webView
     }
